@@ -1,0 +1,54 @@
+# HEADWAY
+
+A highway driving game you play with your head. Your webcam tracks how you tilt, lean and look around, and the car follows. Other drivers are not happy about it.
+
+![First-person view from the driver's seat, with traffic ahead at sunset](docs/screenshot.jpg)
+
+Contains swearing and crude humour.
+
+## Run it
+
+You need [Node.js](https://nodejs.org), a webcam and Chrome.
+
+```bash
+git clone https://github.com/TinyTrex02/headway.git
+cd headway
+npm install
+npm start
+```
+
+Then open http://localhost:5188 in Chrome and allow the camera. On a Mac you can double-click `Play.command` instead.
+
+The first launch needs an internet connection to download the face-tracking model (about 4 MB).
+
+## Modes
+
+- **The Commute**: the car speeds up by itself. Survive 10 km to finish.
+- **Free Play**: you control the speed, and the road never ends.
+
+You wreck after three hits. In Free Play, one hard rear-end crash is enough.
+
+## Controls
+
+| Head | Keyboard | Action |
+|---|---|---|
+| Tilt or lean | Left / Right or A / D | Steer |
+| Nudge forward | Up or W | Speed up (Free Play) |
+| Head back | Down or S | Slow down (Free Play) |
+| Look around | | Look around the cabin |
+| Open your mouth | Space | Honk |
+| Shake your head | X | Wipe the windscreen |
+
+Other keys: `Esc` pause and settings, `C` re-centre your head, `M` mute, `T` performance stats.
+
+If steering feels too jumpy or too slow, press `Esc` and adjust the sensitivity while watching the dot.
+
+## Privacy
+
+Video is processed on your computer and never uploaded. The local server's security policy only lets the page connect to itself and to the model download, which also blocks the usage metrics MediaPipe normally sends.
+
+## How it works
+
+- [three.js](https://threejs.org) draws the game. All art, sound and music is generated in code.
+- [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) tracks your head in a web worker, so tracking never blocks rendering.
+- `src/head.js` smooths the head pose and predicts slightly ahead to hide camera delay.
