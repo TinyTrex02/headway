@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U, solid, roadMaterial, skyMaterial, bakeSky, WALL } from './shading.js';
 import { Builder } from './builder.js';
+import { Billboards } from './billboards.js';
 
 const rnd = ((s) => () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9 | 0) >>> 0) / 4294967296)(77);
 const mod = (a, b) => ((a % b) + b) % b;
@@ -18,7 +19,7 @@ export class World {
 
     const g = new THREE.PlaneGeometry(170, 1100, 1, 220).rotateX(-Math.PI / 2).translate(-10, 0, -340);
     this.add(new THREE.Mesh(g, roadMaterial()));
-    this.#skyline(); this.#roadside(); this.#buildings(); this.#finish();
+    this.#skyline(); this.#roadside(); this.#buildings(); this.#finish(); this.boards = new Billboards(renderer, this.scene, this.mat);
   }
   add(m) { m.frustumCulled = false; this.scene.add(m); return m; }
 
@@ -95,7 +96,7 @@ export class World {
     this.city = this.add(new THREE.InstancedMesh(geo, this.mat, N)); this.city.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.plots = Array.from({ length: N }, (_, i) => {
       const left = i % 2, w = 14 + rnd() * 16, tall = rnd() < 0.16;
-      return { s: (i / N) * this.L, x: left ? -(62 + rnd() * 130) : 46 + rnd() * 130, w, d: 14 + rnd() * 16, h: tall ? 36 + rnd() * 34 : 7 + rnd() * 17 };
+      return { s: (i / N) * this.L, x: left ? -(72 + rnd() * 130) : 52 + rnd() * 130, w, d: 14 + rnd() * 16, h: tall ? 36 + rnd() * 34 : 7 + rnd() * 17 };
     });
   }
 
@@ -123,6 +124,7 @@ export class World {
     this.far.rotation.y = U.uHeading.value;
     for (const [m, p, ph] of this.loops) m.position.z = mod(dist - ph, p);
     for (const o of this.signs) { while (o.s < dist - 180) o.s += o.gap; o.o.position.z = dist - o.s; o.o.visible = o.s - dist < 800; }
+    this.boards.update(dist, this.signs);
     const M = new THREE.Matrix4();
     this.plots.forEach((p, i) => this.city.setMatrixAt(i, M.makeScale(p.w, p.h, p.d).setPosition(p.x, -1, -(mod(p.s - dist + 200, this.L) - 200))));
     this.city.instanceMatrix.needsUpdate = true;
