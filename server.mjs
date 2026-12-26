@@ -4,6 +4,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { join, normalize, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
+import { csp } from './csp.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT) || 5188;
@@ -11,13 +12,6 @@ const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json',
 };
-// The browser itself refuses any connection except the one model download.
-// This also blocks the usage metrics MediaPipe would otherwise send.
-const csp = [
-  "default-src 'self'", "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:", "media-src 'self' blob:", "worker-src 'self' blob:",
-  "connect-src 'self' https://storage.googleapis.com/mediapipe-models/",
-].join('; ');
 
 const server = http.createServer((req, res) => {
   let path;

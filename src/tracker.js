@@ -6,7 +6,9 @@ export class Tracker {
   // the GPU path here and leaves the GPU entirely to the game.
   preload(delegate = 'CPU') {
     if (this.ready) return this.ready;
-    const w = this.worker = new Worker(new URL('./tracker-worker.js', import.meta.url), { type: 'module' });
+    // Started from a blob so the worker inherits the page's security policy, even on hosts without custom headers.
+    const src = URL.createObjectURL(new Blob([`import ${JSON.stringify(new URL('./tracker-worker.js', import.meta.url).href)};`], { type: 'text/javascript' }));
+    const w = this.worker = new Worker(src, { type: 'module' });
     this.ready = new Promise((ok, no) => {
       w.onerror = (e) => no(new Error(e.message || 'Face tracker failed to load'));
       w.onmessage = ({ data }) => {

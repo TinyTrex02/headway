@@ -4,9 +4,11 @@ A highway driving game you play with your head. Your webcam tracks how you tilt,
 
 ![First-person view from the driver's seat, with traffic ahead at sunset](docs/screenshot.jpg)
 
+**[Play it in your browser](https://tinytrex02.github.io/headway/)** (Chrome or Brave on a computer with a webcam)
+
 Contains swearing and crude humour.
 
-## Run it
+## Run it yourself
 
 You need [Node.js](https://nodejs.org), a webcam and Chrome.
 
@@ -47,7 +49,7 @@ If steering feels too jumpy or too slow, press `Esc` and adjust the sensitivity 
 
 ## Privacy
 
-Video is processed on your computer and never uploaded. The local server's security policy only lets the page connect to itself and to the model download, which also blocks the usage metrics MediaPipe normally sends.
+Video is processed on your computer and never uploaded. A security policy only lets the page connect to its own site and to the model download, which also blocks the usage metrics MediaPipe normally sends.
 
 ## How it works
 
