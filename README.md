@@ -26,6 +26,8 @@ The first launch needs an internet connection to download the face-tracking mode
 - **The Commute**: the car speeds up by itself. Survive 10 km to finish.
 - **Free Play**: you control the speed, and the road never ends.
 
+Cars block things thrown at you, so you can hide behind one.
+
 You wreck after three hits. In Free Play, one hard rear-end crash is enough.
 
 ## Controls

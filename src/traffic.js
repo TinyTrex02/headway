@@ -23,6 +23,7 @@ export class Traffic {
     this.scene.add(c.mesh); return c;
   }
   #dress(c) {
+    c.goo?.forEach((m) => m.removeFromParent()); c.goo = [];
     c.type = pickType(); const t = TYPES[c.type]; c.w = t.w; c.l = t.l;
     c.mesh.geometry = carGeometry(c.type, pick(t.colors));
     c.bl.forEach((m, i) => { m.position.set((i ? 1 : -1) * (t.w / 2 - 0.05), 0.95, t.l / 2 + 0.03); m.visible = false; });
@@ -70,7 +71,7 @@ export class Traffic {
         c.honk = 0;
       }
       const tx = laneX(c.to), dx = tx - c.x, vx = Math.sign(dx) * Math.min(2.3, Math.abs(dx) * 1.8);
-      c.x += vx * dt; if (Math.abs(dx) < 0.12) c.lane = c.to;
+      c.vx = vx + (c.shove || 0); c.x += vx * dt; if (Math.abs(dx) < 0.12) c.lane = c.to;
       c.x += c.shove ? c.shove * dt : 0; c.shove = (c.shove || 0) * Math.exp(-4 * dt);
       const on = (c.blink > 0 || c.to !== c.lane) && time * 2.6 % 1 < 0.55, dir = Math.sign((c.blink > 0 ? c.want : c.to) - c.lane);
       c.bl[0].visible = on && dir < 0; c.bl[1].visible = on && dir > 0;

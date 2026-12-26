@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Builder } from './builder.js';
-import { U } from './shading.js';
+import { U, WALL } from './shading.js';
 import { laneX, laneOf } from './traffic.js';
 
 const R = Math.random, pick = (a) => a[(R() * a.length) | 0], at = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
@@ -36,6 +36,9 @@ const ITEMS = {
 };
 const GOO = { diaper: '#8a5a2b', plunger: '#b9d4dd', pizza: '#d8492e', egg: '#ffd84d', poop: '#6d4422', fish: '#8fc0b0', tampon: '#c42a40', beer: '#ffe3a0', undies: '#80522a', seat: '#d9c64a', vomit: '#9aab3a' };
 const SPLATS = Object.keys(GOO);
+const MUSH = new Set(['egg', 'vomit', 'poop']), SOFT = new Set(['diaper', 'pizza', 'undies', 'tampon', 'fish']), ROAD = new Set(['banana', 'grenade']);
+const G = 9.8, HURL = 2, LOW = 0.38, RAD = 0.28, GLASS = 1.1; // gravity, gentler gravity for a hard flat throw, underside of an item, item radius, distance from you to your windscreen
+const V = new THREE.Vector3(), N = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1), ray = new THREE.Raycaster();
 const LINES = {
   banana: ['SLIP ON THIS, DIPSHIT!', 'POTASSIUM, BITCH!'], diaper: ["IT'S FRESH, ASSHOLE!", 'CHANGE THIS!'], plunger: ['UNCLOG THIS, DICKHEAD!'], pizza: ['EXTRA CHEESE, ASSHOLE!'],
   egg: ['EAT THIS!', 'NICE PAINT JOB!'], poop: ['HOLY SHIT!', 'SPECIAL DELIVERY!'], fish: ['SOMETHING SMELLS FISHY!'], tampon: ['PLUG THIS, ASSHOLE!', 'BLOODY HELL!', 'PERIOD!'], beer: ["I'M DRUNK, WHAT'S YOUR EXCUSE?", 'HOLD MY BEER!'], undies: ['SMELL MY ASS!', 'THREE DAYS OLD!', 'SKID MARKS!'],
@@ -72,6 +75,7 @@ this.blob = b.build();
     this.warn = M(b.build(), scene); this.warn.visible = false;
     b = new Builder(); b.geom(new THREE.TorusGeometry(1.35, 0.14, 4, 18).rotateX(Math.PI / 2), '#ff3322', 1); this.ring = b.build();
     const glow = (c) => { const q = new Builder(); q.geom(new THREE.IcosahedronGeometry(1, 1), c, 1); return q.build(); }; this.puffG = ['#ffe27a', '#ff8a3c', '#e2452f', '#6d5a78'].map(glow);
+    this.drops = Object.fromEntries(SPLATS.map((k) => [k, glow(GOO[k])]));
     this.puffs = Array.from({ length: 44 }, () => { const m = M(this.puffG[0], scene); m.visible = false; return { m, t: 1, T: 1 }; }); this.pi = 0;
     this.shots = []; this.glass = []; this.pool = []; this.reset();
   }
@@ -82,7 +86,7 @@ this.blob = b.build();
   endAttack() { this.man.removeFromParent(); this.att = null; this.warn.visible = false; this.hooks.shout(null); }
   #drop(o) { this.scene.remove(o.m); if (o.ring) this.scene.remove(o.ring); }
 
-  puff(x, y, s, r, T, k, v = [0, 0, 0]) { const p = this.puffs[this.pi++ % this.puffs.length]; Object.assign(p, { x, y, s, r, T, t: 0, v }); p.m.geometry = this.puffG[k]; p.m.visible = true; p.m.rotation.set(R() * 6, R() * 6, 0); }
+  puff(x, y, s, r, T, k, v = [0, 0, 0], geo) { const p = this.puffs[this.pi++ % this.puffs.length]; Object.assign(p, { x, y, s, r, T, t: 0, v }); p.m.geometry = geo || this.puffG[k]; p.g = geo ? G : 0; p.m.visible = true; p.m.rotation.set(R() * 6, R() * 6, 0); }
   explode(x, y, s, big = 1) {
     for (let i = 0; i < 13; i++) { const a = R() * 6.28, q = R() * 5 * big; this.puff(x, y + 0.4, s, (0.6 + R() * 1.3) * big, 0.45 + R() * 0.45, i < 4 ? 0 : i < 8 ? 1 : i < 10 ? 2 : 3, [Math.cos(a) * q, 1 + R() * 5, Math.sin(a) * q]); }
     this.hooks.boom(x);
@@ -90,7 +94,7 @@ this.blob = b.build();
   }
 
   begin(kind, p) {
-    const close = Math.max(4, p.v - 26), ok = this.traffic.cars.filter((c) => !c.air && c.l < 6 && c.s - p.s > 24 + close * 1.2 && c.s - p.s < 80 + close * 1.6 && Math.abs(c.x - p.x) < 8);
+    const close = Math.max(4, p.v - 26), room = ROAD.has(kind) ? p.v * 0.75 + 8 : 0, ok = this.traffic.cars.filter((c) => !c.air && c.l < 6 && c.s - p.s > 24 + close * 1.2 + room && c.s - p.s < 80 + close * 1.6 + room && Math.abs(c.x - p.x) < 8);
     if (!ok.length) return false;
     const c = ok.sort((a, b) => a.s - b.s)[0], h = c.type === 'van' ? 2.05 : 1.4;
     this.att = { kind, c, t: 0, h, lock: p.x, T: kind === 'rocket' ? 1.7 : 1.05, fired: false };
@@ -115,46 +119,112 @@ this.blob = b.build();
     if (a.t > a.T + 1.5) this.endAttack();
   }
 
+  // Everything thrown is a real object in the world: it has its own speed, falls, and bounces off whatever is in the way.
   #throw(a, p) {
-    const { kind, c } = a, o = { kind, t: 0, x0: c.x + 0.6, d0: c.s - p.s, spin: 5 + R() * 5 }; o.m = this.M(this.geo[kind], this.scene); this.hooks.toss(kind); this.shots.push(o);
-    if (kind === 'rocket') { o.tx = a.lock; o.T = 0.62; o.mode = 'hit'; return; }
-    if (kind === 'banana' || kind === 'grenade') {
+    const { kind, c } = a, rocket = kind === 'rocket'; this.hooks.toss(kind);
+    const make = (T, tx, ts, ty) => {
+      const o = { kind, from: c, t: 0, T, tx, x: c.x + 0.6, y: a.h + (rocket ? 1.26 : 1.8), s: c.s, live: true, land: 0, g: rocket || ROAD.has(kind) ? G : HURL, wx: 5 + R() * 5, wz: 2 + R() * 3, rx: 0, rz: 0, m: this.M(this.geo[kind], this.scene) };
+      o.x0 = o.x; o.y0 = o.y; o.vx = (tx - o.x) / T; o.vs = (ts - o.s) / T; o.vy = (ty - o.y) / T + o.g * T / 2;
+      o.m.scale.setScalar(kind === 'banana' ? 1.5 : kind === 'grenade' ? 1.7 : rocket ? 1.4 : 1.25); this.shots.push(o); return o;
+    };
+    if (rocket) { make(0.62, a.lock, p.s + p.v * 0.62 + GLASS, 1.15); return; }
+    if (ROAD.has(kind)) { // dropped on the road behind the thrower, for you to steer around
       const n = kind === 'banana' ? (this.stage > 3 ? 3 : 2) : 1, ln = laneOf(p.x), lanes = [ln, ...[ln - 1, ln + 1].filter((l) => l >= 0 && l < 4).sort(() => R() - 0.5)];
-      for (let i = 0; i < Math.min(n, 2 + (lanes.length > 2)); i++) {
-        const q = i ? { ...o, m: this.M(this.geo[kind], this.scene) } : o; if (i) this.shots.push(q);
-        Object.assign(q, { mode: 'road', T: 0.75, s0: c.s, s1: p.s + p.v * (kind === 'grenade' ? 2.0 : 1.75) + 6 + i * 13, tx: laneX(lanes[i]) + (R() - 0.5) * 0.5 });
-        if (kind === 'grenade') { q.ring = this.M(this.ring, this.scene); q.ring.scale.setScalar(1.7); }
+      const T = 0.75, s1 = Math.min(p.s + p.v * (kind === 'grenade' ? 2 : 1.75) + 6, c.s + c.v * T - c.l / 2 - 4);
+      for (let i = 0; i < Math.min(n, lanes.length); i++) {
+        const o = make(T, laneX(lanes[i]) + (R() - 0.5) * 0.5, s1 - i * 4, RAD);
+        if (kind === 'grenade') { o.ring = this.M(this.ring, this.scene); o.ring.scale.setScalar(1.7); o.s1 = s1; }
       }
       return;
     }
-    o.mode = 'hit'; o.tx = p.x; o.T = Math.min(1.35, Math.max(0.85, o.d0 / (Math.max(5, p.v - c.v) + 32)));
+    const d0 = c.s - p.s, T = Math.min(1.35, Math.max(0.85, d0 / (Math.max(5, p.v - c.v) + 32))); make(T, p.x, p.s + p.v * T + GLASS, 1.05);
+  }
+
+  // Did this item touch a car on its way from its last position? Tested against the car's real shape, so windscreens deflect upward.
+  #touch(o, h) {
+    for (const c of this.traffic.cars) {
+      if (c.air || (c === o.from && (o.kind === 'rocket' || o.t < 0.3))) continue;
+      const cs = c.s - c.v * this.lag, dx = o.x - c.x, dz = cs - o.s; if (Math.abs(dx) > c.w / 2 + 1.2 || Math.abs(dz) > c.l / 2 + 2.5 || o.y > 4.6) continue;
+      const v = V.set(o.vx - (c.vx || 0), o.vy, c.v - o.vs), step = v.length() * h; if (step < 1e-5) continue; v.normalize();
+      c.mesh.updateMatrixWorld(); ray.near = 0; ray.far = step + RAD * 2; ray.ray.direction.copy(v);
+      ray.ray.origin.set(o.x, o.y - LOW, c.mesh.position.z + dz).addScaledVector(v, -step - RAD); // start just behind where it was
+      const hit = ray.intersectObject(c.mesh, false)[0];
+      if (hit) { const n = N.copy(hit.face.normal).transformDirection(c.mesh.matrixWorld); if (n.dot(v) > 0) n.negate(); return { c, cs, n, at: hit.point }; }
+      if (Math.abs(dx) < c.w / 2 - 0.2 && Math.abs(dz) < c.l / 2 - 0.3 && o.y < 0.8) return { c, cs, n: N.set(Math.sign(dx) || 1, 0.5, 0).normalize(), at: null }; // a car drove over it
+    }
+    return null;
+  }
+  #smear(o, q) { // leave a mess on the bodywork; it stays there as the car drives on
+    if (!q.at || q.c.goo.length > 5) return; const g = this.M(this.goo[o.kind], q.c.mesh); q.c.goo.push(g);
+    g.position.copy(q.c.mesh.worldToLocal(q.at.clone())); const n = q.n.clone().transformDirection(q.c.mesh.matrixWorld.clone().invert());
+    g.quaternion.setFromUnitVectors(Z, n); g.position.addScaledVector(n, 0.03); g.scale.setScalar(0.32 + R() * 0.15);
+  }
+  #spray(o, x, y, s, v) { for (let i = 0; i < 9; i++) this.puff(x, y, s, 0.07 + R() * 0.1, 0.5 + R() * 0.3, 0, [(R() - 0.5) * 7, 1 + R() * 4, v + (R() - 0.5) * 7], this.drops[o.kind]); }
+  #ricochet(o, q, p) {
+    const { c, n } = q, d = o.s - p.s, e = SOFT.has(o.kind) ? 0.25 : 0.5;
+    let vx = o.vx - (c.vx || 0), vy = o.vy, vz = c.v - o.vs; const vn = vx * n.x + vy * n.y + vz * n.z, first = !o.hitCar, hard = Math.abs(vn) > 2.5;
+    if (vn < 0) { const k = (1 + e) * vn, f = hard ? 0.6 : 0.97; vx = (vx - k * n.x) * f; vy = vy - k * n.y; vz = (vz - k * n.z) * f; }
+    o.vx = vx + (c.vx || 0); o.vy = vy; o.vs = c.v - vz;
+    if (q.at) { o.x = q.at.x + n.x * RAD; o.y = Math.max(RAD, q.at.y + LOW + Math.max(0, n.y) * (RAD - LOW)); o.s = q.cs - (q.at.z - c.mesh.position.z) - n.z * RAD; } else { o.x = c.x + Math.sign(n.x) * (c.w / 2 + RAD); o.vx += n.x * 5; o.vy += 3; }
+    if (hard) { o.wx = (R() - 0.5) * 18; o.wz = (R() - 0.5) * 18; }
+    if (!first) return true;
+    o.hitCar = true; c.spin += (Math.sign(o.x - c.x) || 1) * -0.07; this.hooks.thud(o.kind, o.x, d);
+    if (o.live && !ROAD.has(o.kind) && d > 0 && d < 45 && Math.abs(o.tx - p.x) < 1.3) this.hooks.bonus('HUMAN SHIELD', 80);
+    if (o.kind === 'banana' && o.land) { c.spin += (R() < 0.5 ? -1 : 1) * 0.45; c.shove = R() - 0.5; } // they slip too
+    o.live = false;
+    if (GOO[o.kind]) { this.#smear(o, q); this.#spray(o, o.x, o.y, o.s, c.v); }
+    return !MUSH.has(o.kind);
+  }
+  #detonate(o, p) {
+    const d = o.s - p.s; this.explode(o.x, 0.4, o.s);
+    if (d < 7.5 && d > -4) { if (Math.abs(p.x - o.x) < 2.45) this.hooks.hurt((o.x - p.x) / 2, 'grenade'); else this.hooks.bonus('GRENADE DODGED', 120); } else if (d > 0) this.hooks.bonus('FRIENDLY FIRE', 150);
+    return false;
+  }
+  #splashRoad(o) { this.#spray(o, o.x, 0.2, o.s, 0); o.live = false; o.flat = true; o.vx = o.vs = o.vy = 0; o.y = 0.05; o.m.geometry = this.goo[o.kind]; o.m.rotation.set(-Math.PI / 2, 0, R() * 6); o.m.scale.setScalar(0.75); }
+
+  // One short physics step. Returns false when the item is used up.
+  #move(o, h, p) {
+    o.t += h;
+    if (o.flat) return true;
+    if (o.kind === 'rocket') {
+      const f = o.t / o.T, k = Math.min(1, f * 4); o.s += o.vs * h; o.x = o.x0 + (o.tx - o.x0) * k; o.y = o.y0 + (1.15 - o.y0) * k;
+      const q = this.#touch(o, h); if (q) { this.explode(q.c.x, 1, q.c.s, 1.2); if (o.s > p.s) this.hooks.bonus('FRIENDLY FIRE', 250); return false; }
+    } else {
+      o.vy -= (o.live ? o.g : G) * h; o.x += o.vx * h; o.y += o.vy * h; o.s += o.vs * h; o.rx += o.wx * h; o.rz += o.wz * h;
+      if (Math.abs(o.x) > WALL - 0.3 && o.y < 4 && o.x * o.vx > 0) { o.vx *= -0.45; o.x = Math.sign(o.x) * (WALL - 0.3); }
+      const q = this.#touch(o, h);
+      if (q) { if (o.kind === 'grenade') return this.#detonate(o, p); if (!this.#ricochet(o, q, p)) return false; }
+      if (o.y < RAD) {
+        o.y = RAD; if (!ROAD.has(o.kind)) o.live = false;
+        if (MUSH.has(o.kind)) { this.#splashRoad(o); return true; }
+        if (!o.land++ && ROAD.has(o.kind) && !o.hitCar) { o.vs *= 0.3; o.vx *= 0.2; o.wx *= 0.3; o.wz = 0; }
+        if (o.vy < -1.5) { o.vy *= o.kind === 'banana' ? -0.15 : -0.42; o.vs *= 0.8; o.vx *= 0.75; } else { const k = Math.exp(-3.5 * h); o.vy = 0; o.vs *= k; o.vx *= k; o.wx *= k; o.wz *= k; }
+        if (ROAD.has(o.kind)) o.tx = o.x;
+      }
+    }
+    const d = o.s - p.s + p.v * this.lag, was = o.d ?? 1e9, dx = Math.abs(p.x - (o.kind === 'rocket' ? o.tx : o.x)); o.d = d;
+    if (o.kind === 'grenade') return o.land && d < 7 ? this.#detonate(o, p) : true;
+    if (o.kind === 'banana' && o.live) { if (o.land && was > 2 && d <= 2 && dx < 1.15) { this.hooks.slip(Math.sign(o.x - p.x) || 1); return false; } return true; }
+    if (o.live && was > GLASS && d <= GLASS + 0.02) { // reached the windscreen
+      o.live = false; const rocket = o.kind === 'rocket';
+      if (dx < (rocket ? 1.45 : 1.3) && o.y > 0.6 && o.y < 2.3) { if (rocket) { this.explode(o.x, 1, p.s + 3, 0.9); this.hooks.hurt((o.x - p.x) / 2, 'rocket'); } else this.splat(o.kind); return false; }
+      this.hooks.bonus(rocket ? 'ROCKET DODGED' : 'DODGED', rocket ? 200 : 60); o.past = true;
+    } else if (!o.live && !o.past && was > 2.4 && d <= 2.4 && dx < 1.15 && o.y < 2) { // debris: your bumper knocks it aside
+      o.past = true; o.vs = p.v + 3 + R() * 4; o.vx = (Math.sign(o.x - p.x) || 1) * (4 + R() * 3); o.vy = 2 + R() * 3; o.wx = 12; this.hooks.thud(o.kind, o.x, 2);
+    }
+    return true;
   }
 
   #shots(dt, p, time) {
+    const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
     this.shots = this.shots.filter((o) => {
-      o.t += dt; const f = o.t / o.T, m = o.m, rocket = o.kind === 'rocket';
-      if (o.mode === 'hit') { // flies in the player's frame, aimed where you were when it was thrown
-        const d = o.d0 * (1 - f), x = o.x0 + (o.tx - o.x0) * Math.min(1, rocket ? f * 4 : f), y = rocket ? 1.15 + 1.1 * Math.max(0, 1 - f * 4) : 2.6 * (1 - f) + 1.25 * f + 9 * f * (1 - f) * 0.45;
-        m.position.set(x, y, -d); rocket ? m.rotation.set(0, 0, time * 8) : m.rotation.set(o.t * o.spin, o.t * 3, 0); m.scale.setScalar(rocket ? 1.4 : 1.25);
-        if (rocket) {
-          this.puff(x, y, p.s + d + 1, 0.28 + R() * 0.2, 0.5, R() < 0.3 ? 1 : 3);
-          const c = this.traffic.cars.find((q) => !q.air && q !== this.att?.c && Math.abs(q.x - o.tx) < (q.w + 0.3) / 2 && Math.abs(q.s - p.s - d) < q.l / 2 + 2 && d > 8);
-          if (c) { this.explode(c.x, 1, c.s, 1.2); this.hooks.bonus('FRIENDLY FIRE', 250); this.#drop(o); return false; }
-        }
-        if (f >= 1 && !o.done) {
-          o.done = true;
-          if (Math.abs(p.x - o.tx) < (rocket ? 1.45 : 1.3)) { if (rocket) { this.explode(o.tx, 1, p.s + 3, 0.9); this.hooks.hurt((o.tx - p.x) / 2, 'rocket'); } else this.splat(o.kind); this.#drop(o); return false; }
-          this.hooks.bonus(rocket ? 'ROCKET DODGED' : 'DODGED', rocket ? 200 : 60);
-        }
-        if (f > 1.8) { this.#drop(o); return false; }
-      } else {
-        const g = Math.min(1, f), s = o.s0 + (o.s1 - o.s0) * g, x = o.x0 + (o.tx - o.x0) * g, ds = s - p.s, y = g < 1 ? 2.4 * (1 - g) + 16 * g * (1 - g) * 0.5 : o.kind === 'grenade' ? 0.35 + Math.abs(Math.sin((f - 1) * 7)) * 0.7 * Math.max(0, 2 - f) : 0.02;
-        m.position.set(x, y, -ds); m.scale.setScalar(o.kind === 'banana' ? 1.5 : 1.7); g < 1 ? m.rotation.set(o.t * o.spin, 0, o.t * 4) : m.rotation.set(0, time * (o.kind === 'grenade' ? 5 : 0), 0);
-        const dx = Math.abs(p.x - o.tx);
-        if (o.ring) { o.ring.position.set(o.tx, 0.08, -(o.s1 - p.s)); o.ring.visible = time * 6 % 1 < 0.65; if (ds < 7) { this.explode(x, 0.4, s); if (dx < 2.45) this.hooks.hurt((o.tx - p.x) / 2, 'grenade'); else this.hooks.bonus('GRENADE DODGED', 120); this.#drop(o); return false; } }
-        else if (g >= 1 && !o.done && ds < 2) { o.done = true; if (dx < 1.15) { this.hooks.slip(Math.sign(o.tx - p.x) || 1); this.#drop(o); return false; } }
-        if (ds < -20) { this.#drop(o); return false; }
-      }
+      for (let i = 0; i < n; i++) if (this.lag = (n - 1 - i) * h, !this.#move(o, h, p)) // lag: cars have already moved a full frame, items catch up in steps
+        { this.#drop(o); return false; }
+      const d = o.s - p.s, m = o.m; if (d < -30 || d > 320 || o.t > 14) { this.#drop(o); return false; }
+      m.position.set(o.x, o.kind === 'banana' && o.land && o.y <= RAD + 0.01 ? 0.02 : o.y, -d);
+      if (o.kind === 'rocket') { m.rotation.set(0, 0, time * 8); this.puff(o.x, o.y, o.s + 1, 0.28 + R() * 0.2, 0.5, R() < 0.3 ? 1 : 3); }
+      else if (!o.flat) o.kind === 'banana' && o.land && o.live ? m.rotation.set(0, o.rz, 0) : m.rotation.set(o.rx, 0, o.rz);
+      if (o.ring) { o.ring.position.set(o.tx, 0.08, p.s - (o.land ? o.s : o.s1)); o.ring.visible = time * 6 % 1 < 0.65; }
       return true;
     });
   }
@@ -184,7 +254,7 @@ this.blob = b.build();
       const S = STAGES[i]; if (S.every && !this.att && (this.wait -= dt) < 0) { const k = pick(S.kinds); this.wait = this.begin(k, p) ? S.every * (0.75 + R() * 0.5) * Math.max(0.55, 1 - Math.max(0, dist - 6300) / 25000) : 0.4; }
     } else if (this.att) this.endAttack();
     this.#attack(dt, p, time); this.#shots(dt, p, time); this.#glass(dt);
-    for (const q of this.puffs) if (q.m.visible) { q.t += dt; const k = q.t / q.T; if (k >= 1) { q.m.visible = false; continue; } q.x += q.v[0] * dt; q.y += q.v[1] * dt; q.s += q.v[2] * dt; q.m.position.set(q.x, q.y, p.s - q.s); q.m.scale.setScalar(q.r * Math.sin(Math.min(1, k * 1.15 + 0.12) * Math.PI * 0.92 + 0.05)); }
+    for (const q of this.puffs) if (q.m.visible) { q.t += dt; const k = q.t / q.T; if (k >= 1) { q.m.visible = false; continue; } q.v[1] -= q.g * dt; q.x += q.v[0] * dt; q.y += q.v[1] * dt; q.s += q.v[2] * dt; q.m.position.set(q.x, q.y, p.s - q.s); q.m.scale.setScalar(q.r * Math.sin(Math.min(1, k * 1.15 + 0.12) * Math.PI * 0.92 + 0.05)); }
   }
   // screen position for the shout bubble
   project(c, h, cam) { const v = c.mesh.position, d = -v.z; this.v ??= new THREE.Vector3(); this.v.set(v.x + U.uBend.value.x * d * d, h + U.uBend.value.y * d * d, v.z).project(cam); return this.v; }

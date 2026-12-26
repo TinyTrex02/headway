@@ -73,6 +73,7 @@ const chaos = new Chaos(world.scene, world.mat, cockpit, traffic, {
   windup: (k) => sound.tone(k === 'rocket' ? 180 : 330, 0.25, 0.12), beep: (hot) => sound.tone(hot ? 1500 : 1000, 0.06, 0.09),
   toss: (k) => (k === 'rocket' ? sound.jet() : sound.toss()), boom: (x) => { sound.boom(clamp((x - p.x) / 6, -1, 1)); shake = Math.max(shake, 0.45); },
   hurt: (x, why) => { run.why = why; damage(clamp(x, -0.8, 0.8)); }, wipe: () => sound.toss(),
+  thud: (k, x, d) => { if (d < 90) sound.thud(clamp((x - p.x) / 6, -1, 1), clamp(1 - d / 90, 0.1, 1)); },
   splat: () => { sound.splat(); shake = Math.max(shake, 0.3); run.combo = 0; combo(); hint('Shake your head to clear the glass', 'Press X to clear the glass'); },
   slip: (d) => { run.slip = 1.2; run.slipDir = d; p.vx += d * 5; shake = Math.max(shake, 0.3); sound.screech(); run.combo = 0; combo(); pop('SLIPPED!'); },
   bonus: (t, n) => { if (state !== 'play') return; const v = Math.round(n * mult()); run.score += v; pop(`${t} +${v}`); sound.tone(760, 0.14, 0.1); },

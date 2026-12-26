@@ -39,6 +39,7 @@ export class Sound {
   crash(big) { this.#burst(big ? 1.3 : 0.45, 'lowpass', big ? 3800 : 2200, 90, big ? 2.6 : 1.3); if (big) this.#burst(0.8, 'highpass', 3500, 6500, 0.5); }
   boom(pan) { this.#burst(1.1, 'lowpass', 1400, 50, 3.2, pan); this.#burst(0.25, 'highpass', 2500, 900, 0.7, pan); }
   splat() { this.#burst(0.28, 'lowpass', 1500, 160, 2.2); }
+  thud(pan, near) { this.#burst(0.2, 'lowpass', 900, 120, 1.8 * near, pan); }
   toss() { this.#burst(0.5, 'bandpass', 500, 1800, 0.7); }
   jet() { this.#burst(0.9, 'bandpass', 2600, 380, 2.2); }
   screech() { if (!this.ctx || this.muted) return; const A = this.ctx, t = A.currentTime, g = A.createGain(); g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.9); g.connect(this.out);
