@@ -20,6 +20,9 @@
   <div class="pop" id="pop"></div>
   <div class="speed"><em id="pedalUp">▲</em><em id="pedalDn">▼</em><b id="kmh">0</b><span>km/h</span><div class="setbar"><i id="set"></i></div></div>
   <div class="stage" id="stage"><b id="stageN"></b><span id="stageS"></span></div>
+  <div id="aim" aria-hidden="true"><i></i></div>
+  <div id="lock" aria-hidden="true"><i></i><i></i><i></i><i></i><span id="lockD"></span><u></u><u></u><u></u></div>
+  <div id="ammo" aria-label="Rockets"><i><s></s></i><i><s></s></i></div>
   <div id="shout"></div>
   <div id="adbox" aria-hidden="true"></div>
 </div>
@@ -38,6 +41,7 @@
     <li><b>Tilt or lean</b><span>steer left and right</span></li>
     <li class="free"><b>Nudge forward</b><span>speed up; it holds when you sit back</span></li>
     <li class="free"><b>Head back</b><span>slow down</span></li>
+    <li class="free"><b>Point at a car</b><span>hold it there to fire a rocket</span></li>
     <li><b>Look around</b><span>check your mirrors</span></li>
     <li><b>Open your mouth</b><span>honk</span></li>
     <li><b>Shake your head</b><span>wipe the windscreen</span></li>
@@ -68,8 +72,10 @@
   <label>Steering sensitivity <input id="sens" type="range" min="0.4" max="2.2" step="0.05"><output id="sensO"></output></label>
   <label>Speed sensitivity <input id="pedal" type="range" min="0.4" max="2.2" step="0.05"><output id="pedalO"></output></label>
   <label>Ignore small movements <input id="dead" type="range" min="0" max="0.3" step="0.01"><output id="deadO"></output></label>
+  <label>Aim sensitivity <input id="aimS" type="range" min="0.4" max="2.2" step="0.05"><output id="aimSO"></output></label>
   <label>Music <input id="music" type="range" min="0" max="1" step="0.05"><output id="musicO"></output></label>
   <label><input id="hold" type="checkbox"> Hold my speed when I sit back</label>
+  <label><input id="guns" type="checkbox"> Rocket launcher in Free Play</label>
   <label><input id="ads" type="checkbox"> Stupid pop-ups</label>
   <label><input id="mute" type="checkbox"> Mute everything</label>
   <label><input id="showCam" type="checkbox"> Show camera</label>

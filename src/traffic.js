@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TYPES, carGeometry, pickType } from './cars.js';
+import { TYPES, carGeometry, brakeGeometry, pickType } from './cars.js';
 import { Builder } from './builder.js';
 import { LANE, LANES } from './shading.js';
 
@@ -18,13 +18,14 @@ export class Traffic {
     const c = this.free.pop() || (() => {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat); mesh.frustumCulled = false;
       const bl = [-1, 1].map(() => { const m = new THREE.Mesh(this.blinkGeo, this.mat); m.frustumCulled = false; m.visible = false; mesh.add(m); return m; });
-      return { mesh, bl };
+      const br = new THREE.Mesh(this.blinkGeo, this.mat); br.frustumCulled = false; br.visible = false; mesh.add(br);
+      return { mesh, bl, br };
     })();
     this.scene.add(c.mesh); return c;
   }
   #dress(c) {
     c.goo?.forEach((m) => m.removeFromParent()); c.goo = [];
-    c.type = pickType(); const t = TYPES[c.type]; c.w = t.w; c.l = t.l;
+    c.type = pickType(); const t = TYPES[c.type]; c.w = t.w; c.l = t.l; c.h = t.h; c.br.geometry = brakeGeometry(c.type); c.br.visible = false; c.marked = false; c.burn = 0; c.dip = 0;
     c.mesh.geometry = carGeometry(c.type, pick(t.colors));
     c.bl.forEach((m, i) => { m.position.set((i ? 1 : -1) * (t.w / 2 - 0.05), 0.95, t.l / 2 + 0.03); m.visible = false; });
   }
@@ -76,7 +77,9 @@ export class Traffic {
       const on = (c.blink > 0 || c.to !== c.lane) && time * 2.6 % 1 < 0.55, dir = Math.sign((c.blink > 0 ? c.want : c.to) - c.lane);
       c.bl[0].visible = on && dir < 0; c.bl[1].visible = on && dir > 0;
       c.spin *= Math.exp(-2 * dt);
-      c.mesh.position.set(c.x, 0, p.s - c.s); c.mesh.rotation.set(0, -vx / Math.max(8, c.v) + c.spin, 0);
+      c.mesh.position.set(c.x, 0, p.s - c.s); c.brk = acc < -1.6 ? 0.25 : (c.brk || 0) - dt; c.br.visible = c.brk > 0;
+      c.dip += (Math.max(-4, Math.min(2, acc)) * 0.006 - c.dip) * Math.min(1, 6 * dt); // nose dives under braking, body leans in a lane change
+      c.mesh.rotation.set(c.dip, -vx / Math.max(8, c.v) + c.spin, vx * 0.014 * Math.min(1, 6 / c.l));
       if (c.s < p.s - 110 || c.s > p.s + 620) { this.scene.remove(c.mesh); this.free.push(c); this.cars.splice(i, 1); }
     }
     for (const c of this.oncoming) {

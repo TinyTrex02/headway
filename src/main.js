@@ -9,6 +9,8 @@ import { Sound } from './audio.js';
 import { Music } from './music.js';
 import { Chaos } from './chaos.js';
 import { Ads } from './ads.js';
+import { Launcher } from './launcher.js';
+import { HandAim } from './hand.js';
 
 const GOAL = 10000; // metres in the main mode
 
@@ -35,16 +37,18 @@ addEventListener('resize', resize); resize();
 const world = new World(renderer), cockpit = new Cockpit(renderer), traffic = new Traffic(world.scene, world.mat), sound = new Sound(), music = new Music();
 const head = new HeadInput(), tracker = new Tracker($('video'));
 tracker.onPose = (p) => head.push(p);
+const hand = new HandAim(), mouse = { on: false, x: 0, y: 0 }; tracker.onHandError = () => { $('help').textContent = "Hand tracking couldn't load. Hold the mouse button on a car instead."; $('help').classList.add('on'); setTimeout(() => $('help').classList.remove('on'), 6000); };
+tracker.onHand = (d) => hand.push(d, head.pts && 1 - head.pts[4]);
 
 // --- settings -------------------------------------------------------------
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('headway.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('headway.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 for (const k in MODES) $('mode').add(new Option(MODES[k].label, k));
-const settings = { play: store.get('play', 'trip'), ads: store.get('ads', true), mode: store.get('mode', 'natural'), sens: store.get('sens', 1), pedal: store.get('pedal', 1), dead: store.get('dead', 0.08), hold: store.get('hold', true), music: store.get('music', 0.6), mute: store.get('mute', false), showCam: store.get('showCam', true) };
+const settings = { play: store.get('play', 'trip'), ads: store.get('ads', true), mode: store.get('mode', 'natural'), sens: store.get('sens', 1), pedal: store.get('pedal', 1), dead: store.get('dead', 0.08), hold: store.get('hold', true), guns: store.get('guns', true), aimS: store.get('aimS', 1), music: store.get('music', 0.6), mute: store.get('mute', false), showCam: store.get('showCam', true) };
 if (!MODES[settings.mode]) settings.mode = 'natural';
 function applySettings() {
   head.mode = $('mode').value = settings.mode; head.sens = $('sens').value = settings.sens; $('sensO').value = Number(settings.sens).toFixed(2) + '×';
   head.pedalSens = $('pedal').value = settings.pedal; $('pedalO').value = Number(settings.pedal).toFixed(2) + '×'; head.dead = $('dead').value = settings.dead; $('deadO').value = Math.round(settings.dead * 100) + '%';
-  body.dataset.play = settings.play; for (const r of document.getElementsByName('play')) r.checked = r.value === settings.play; $('ads').checked = settings.ads;
+  body.dataset.play = settings.play; for (const r of document.getElementsByName('play')) r.checked = r.value === settings.play; $('ads').checked = settings.ads; $('guns').checked = settings.guns; hand.sens = $('aimS').value = settings.aimS; $('aimSO').value = Number(settings.aimS).toFixed(2) + '×';
   $('hold').checked = settings.hold; music.vol = $('music').value = settings.music; $('musicO').value = Math.round(settings.music * 100) + '%'; music.apply();
   sound.muted = $('mute').checked = settings.mute; $('showCam').checked = settings.showCam;
   body.classList.toggle('cam', settings.showCam && !!tracker.stream);
@@ -52,9 +56,10 @@ function applySettings() {
 }
 $('mode').onchange = (e) => { settings.mode = e.target.value; applySettings(); };
 $('sens').oninput = (e) => { settings.sens = +e.target.value; applySettings(); };
-for (const k of ['pedal', 'dead', 'music']) $(k).oninput = (e) => { settings[k] = +e.target.value; applySettings(); };
+for (const k of ['pedal', 'dead', 'music', 'aimS']) $(k).oninput = (e) => { settings[k] = +e.target.value; applySettings(); };
 for (const r of document.getElementsByName('play')) r.onchange = () => { settings.play = r.value; applySettings(); };
 $('ads').onchange = (e) => { settings.ads = e.target.checked; ads.reset(); applySettings(); };
+$('guns').onchange = (e) => { settings.guns = e.target.checked; applySettings(); };
 $('hold').onchange = (e) => { settings.hold = e.target.checked; applySettings(); };
 $('mute').onchange = (e) => { settings.mute = e.target.checked; applySettings(); };
 $('showCam').onchange = (e) => { settings.showCam = e.target.checked; applySettings(); };
@@ -65,7 +70,7 @@ const p = { s: 0, x: laneX(1), v: 36, vx: 0, w: 1.72, l: 4.3 };
 let state = 'menu', useHead = false, run, time = 0, clock = 0, stateAt = 0, shake = 0, cruise = 36, steer = 0, throttle = 0, countdown = 0, lostFor = 0, mouthArmed = false, roll = 0, pitchG = 0, afterCal = 'play';
 const keys = new Set();
 const setState = (s) => { state = body.dataset.state = s; stateAt = time; };
-const newRun = () => ({ dist: 0, score: 0, combo: 0, comboT: 0, near: 0, top: 0, hits: 0, safe: 0, set: 32, slip: 0, slipDir: 1, time: 0, trip: settings.play === 'trip', won: false });
+const newRun = () => ({ dist: 0, score: 0, combo: 0, comboT: 0, near: 0, top: 0, hits: 0, safe: 0, set: 32, slip: 0, slipDir: 1, time: 0, shots: 0, trip: settings.play === 'trip', won: false });
 run = newRun(); traffic.reset(0);
 let resumeTo = "play", shout = null;
 const chaos = new Chaos(world.scene, world.mat, cockpit, traffic, {
@@ -79,6 +84,15 @@ const chaos = new Chaos(world.scene, world.mat, cockpit, traffic, {
   bonus: (t, n) => { if (state !== 'play') return; const v = Math.round(n * mult()); run.score += v; pop(`${t} +${v}`); sound.tone(760, 0.14, 0.1); },
   stage: (i, s) => { music.stage = i; if (!i) return; if (s.warn) { banner('WARNING', 'You may encounter strange obstacles.'); sound.tone(392, 0.4, 0.14); } else if (run.hits > 0) { run.hits--; hits(); pop('REPAIRED'); } },
 });
+const launcher = new Launcher(world.scene, world.mat, traffic, chaos, {
+  tick: (n) => sound.tick(n), fire: () => { sound.launch(); shake = Math.max(shake, 0.4); run.shots++; }, reload: () => { if (armed()) sound.reload(); },
+  hit: ({ n, d, clean, wrong, mouth, near }) => {
+    shake = Math.max(shake, 0.35 + near * 0.55); if (state !== 'play') return; run.combo++; run.comboT = 6; combo();
+    const v = Math.round((120 + d * 1.5 + Math.max(0, n - 1) * 200 + (clean ? 150 : 0) + (mouth ? 200 : 0)) * mult()); run.score += v;
+    pop(`${wrong ? 'WRONG CAR, STILL FUNNY' : mouth ? 'SHUT HIM UP' : n > 2 ? 'PILE-UP' : n > 1 ? 'TWO FOR ONE' : clean ? 'BULLSEYE' : d > 120 ? 'LONG SHOT' : 'DIRECT HIT'} +${v}`);
+  },
+});
+const armed = () => settings.guns && !run.trip && state === 'play';
 const ads = new Ads($('adbox'), () => sound.tone(1320, 0.07, 0.05));
 const hits = () => document.querySelectorAll('#hits i').forEach((e, i) => e.classList.toggle('gone', i >= 3 - run.hits));
 function banner(a, b) { $('stageN').textContent = a; $('stageS').textContent = b; const e = $('stage'); e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
@@ -86,9 +100,10 @@ let hinted = 0; function hint(h, k) { if (hinted++ > 2) return; const e = $('hel
 
 function startRun() {
   run = newRun(); p.x = laneX(1); p.vx = 0; p.v = 24; steer = 0; keys.clear();
-  p.auto = run.trip; ads.reset(); world.finish.visible = false; chaos.reset(); music.stage = 0; throttle = 0; traffic.reset(p.s + 60); cockpit.clearCracks(); countdown = 3.0; lastBeep = 4; lostFor = 0; setState('play');
+  p.auto = run.trip; ads.reset(); world.finish.visible = false; chaos.reset(); launcher.reset(); hand.reset(); mouse.on = false; music.stage = 0; throttle = 0; traffic.reset(p.s + 60); cockpit.clearCracks(); countdown = 3.0; lastBeep = 4; lostFor = 0; setState('play');
   document.querySelectorAll('#hits i').forEach((i) => i.classList.remove('gone')); combo();
-  $('help').classList.add('on'); setTimeout(() => $('help').classList.remove('on'), 6000);
+  $('help').innerHTML = run.trip || !settings.guns ? '<kbd>Esc</kbd> pause and settings <kbd>C</kbd> re-centre' : useHead ? 'Point a finger at a car and hold it there to fire a rocket' : 'Hold the mouse button on a car to fire a rocket';
+  $('help').classList.add('on'); setTimeout(() => $('help').classList.remove('on'), 7500);
 }
 let lastBeep = 0;
 function calibrate(then) { afterCal = then; head.beginCalibration(); setState('calib'); }
@@ -160,6 +175,7 @@ function step(dt) {
   }
   const ds = p.v * dt; p.s += ds; world.update(p.s, ds); traffic.update(dt, p, level, time);
   chaos.update(dt, p, run.dist, time, state === 'play' && countdown <= 0);
+  launcher.update(dt, p);
   if (state === 'play') rules(dt, ds);
 }
 
@@ -205,10 +221,25 @@ function placeCamera(dt) {
   cab.position.set(hx + bx * 0.4, hy + by * 0.4, hz); cab.rotation.set(-0.135 + pit + by * 0.3, yaw, hr);
   cam.position.set(p.x + EYE.x + hx, EYE.y + hy + by * 0.5, hz);
   cam.rotation.set(-0.135 + pit + pitchG + by, yaw + carYaw + bx, hr + roll);
-  const f = baseFov + (calm ? 0 : clamp((p.v - 34) / 30, 0, 1) * 7);
+  const f = baseFov + (calm ? 0 : clamp((p.v - 34) / 30, 0, 1) * 7 + launcher.shot * 3);
   cam.fov += (f - cam.fov) * ease(3, dt); cab.fov = baseFov + (cam.fov - baseFov) * 0.35; cam.updateProjectionMatrix(); cab.updateProjectionMatrix();
   return carYaw;
 }
+
+// --- rocket launcher ---------------------------------------------------------
+const aimer = () => (hand.on ? hand : mouse);
+function reticle() {
+  const on = armed() && countdown <= 0, a = aimer(), t = on && launcher.target, H = innerHeight, W = innerWidth, px = (x, y) => `translate(${(x * 0.5 + 0.5) * W}px,${(0.5 - y * 0.5) * H}px)`;
+  body.classList.toggle('armed', armed()); const e = $('aim'), l = $('lock'); e.classList.toggle('on', on && a.on); l.classList.toggle('on', !!t);
+  if (!armed()) return; e.classList.toggle('dry', !launcher.ammo); e.classList.toggle('busy', !!t); e.style.setProperty('--r', `${(launcher.radius || 0.12) * H / 2}px`); e.style.transform = px(a.x, a.y);
+  if (t) { // brackets close in on the car as the lock builds
+    const q = launcher.screen(t, cam); if (q) { const k = clamp(launcher.lock, 0, 1), m = 14 + 90 * (1 - k) ** 2, w = Math.max(26, q.w * W) + m, h = Math.max(26, q.h * H) + m; l.style.width = w + 'px'; l.style.height = h + 'px'; l.style.transform = `${px(q.x, q.y)} translate(-50%,-50%) rotate(${(1 - k) ** 2 * 20}deg)`; }
+    l.classList.toggle('hot', launcher.tick > 1); $('lockD').textContent = `${Math.round(t.s - p.s)} m`; l.querySelectorAll('u').forEach((u, i) => u.classList.toggle('on', launcher.tick > i));
+  }
+  document.querySelectorAll('#ammo i').forEach((r, i) => { r.classList.toggle('full', launcher.ammo > i); r.firstChild.style.transform = `scaleY(${launcher.ammo > i ? 1 : launcher.ammo === i ? launcher.load : 0})`; });
+}
+addEventListener('pointermove', (e) => { mouse.x = e.clientX / innerWidth * 2 - 1; mouse.y = 1 - e.clientY / innerHeight * 2; });
+addEventListener('pointerdown', (e) => { if (state === 'play' && e.button === 0) mouse.on = true; }); addEventListener('pointerup', () => { mouse.on = false; });
 
 // --- HUD ------------------------------------------------------------------
 const ov = $('overlay').getContext('2d'); let hudT = 0, shown = {};
@@ -217,6 +248,7 @@ function hud(dt) {
   if (state === 'paused' && useHead) $('dot').style.transform = `translate(${head.steer * 62}px,${-head.lean * 34}px)`;
   const mk = clamp((cruise * 3.6) / 280, 0, 1); $('set').style.transform = `scaleX(${mk})`; $('pedalUp').style.opacity = clamp(throttle * 1.5, 0, 1); $('pedalDn').style.opacity = clamp(-throttle * 1.5, 0, 1);
   if (shout) { if (time > shout.until) { shout = null; $('shout').classList.remove('on'); } else { const v = chaos.project(shout.c, shout.h, cam); $('shout').style.transform = `translate(-50%,-100%) translate(${clamp(v.x * 0.5 + 0.5, 0.16, 0.84) * innerWidth}px,${clamp(0.5 - v.y * 0.5, 0.2, 0.7) * innerHeight}px)`; } }
+  reticle();
   text('score', Math.round(run.score).toLocaleString('en-US')); text('kmh', String(Math.round(p.v * 3.6))); text('dist', (run.dist / 1000).toFixed(1) + (run.trip ? ` of ${GOAL / 1000} km` : ' km')); $('prog').style.transform = `scaleX(${run.trip ? clamp(run.dist / GOAL, 0, 1) : 0})`;
   const fl = $('flash'), o = +fl.style.opacity || 0; if (o > 0) fl.style.opacity = o < 0.01 ? 0 : o * Math.exp(-6 * dt);
   if ((hudT += dt) < 0.033) return; hudT = 0;
@@ -227,9 +259,10 @@ function hud(dt) {
       ov.strokeStyle = head.mouthOpen ? '#ffc36b' : '#ff6a45'; ov.lineWidth = 5; ov.beginPath(); const X = (i) => q[i * 2] * 320, Y = (i) => q[i * 2 + 1] * 240;
       ov.moveTo(X(0), Y(0)); ov.lineTo(X(1), Y(1)); ov.moveTo(X(3), Y(3)); ov.lineTo(X(2), Y(2)); ov.lineTo(X(4), Y(4)); ov.stroke();
     }
+    if (performance.now() - hand.seenAt < 200 && armed()) { const h = hand.pts; ov.strokeStyle = hand.on ? '#8dff7a' : '#c5b2c9'; ov.lineWidth = 6; ov.beginPath(); for (let i = 0; i < 4; i++) ov.lineTo(h[i * 2] * 320, h[i * 2 + 1] * 240); ov.stroke(); }
     ov.fillStyle = '#241d38cc'; ov.fillRect(0, 222, 320, 18); ov.fillStyle = '#ffc36b'; ov.fillRect(160, 226, -head.steer * 156, 10); ov.fillStyle = '#ffeeda'; ov.fillRect(158, 222, 4, 18);
   }
-  if (body.classList.contains('stats')) $('stats').textContent = `${(1000 / frameMs).toFixed(0)} fps  res ${scale.toFixed(2)}x  draws ${renderer.info.render.calls}\ncamera ${tracker.hz.toFixed(0)} Hz  model ${tracker.ms.toFixed(1)} ms (${tracker.delegate ?? '-'})\ncamera frame to pose ${head.lag.toFixed(1)} ms`;
+  if (body.classList.contains('stats')) $('stats').textContent = `${(1000 / frameMs).toFixed(0)} fps  res ${scale.toFixed(2)}x  draws ${renderer.info.render.calls}\ncamera ${tracker.hz.toFixed(0)} Hz  model ${tracker.ms.toFixed(1)} ms (${tracker.delegate ?? '-'})  hand ${tracker.handMs?.toFixed(1) ?? '-'} ms\ncamera frame to pose ${head.lag.toFixed(1)} ms`;
 }
 
 // --- loop -----------------------------------------------------------------
@@ -246,7 +279,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const raw = now - last; last = now; const dt = Math.min(raw / 1000, 0.05); time += dt; frame++;
   if (raw < 120) { frameMs += (raw - frameMs) * 0.05; adapt(dt); }
-  if (useHead) head.update(dt);
+  if (useHead) head.update(dt); hand.update(); tracker.setHand(useHead && settings.guns && settings.play === 'free' && (state === 'play' || state === 'calib'));
 
   if (state === 'calib') {
     const seen = head.visible(), k = head.calibrate(); $('calB').style.transform = `scaleX(${k})`;
@@ -265,13 +298,15 @@ function loop(now) {
 
   if (sim) {
     clock += dt; setNight(THREE.MathUtils.smoothstep(-Math.cos((clock / 170) * Math.PI * 2), -0.2, 0.6));
-    step(state === 'over' ? dt * 0.55 : dt); U.uSpeed.value = p.v;
+    const slow = launcher.slow > 0 && !calm ? 0.3 : 1; launcher.slow -= dt; // a hit hangs in the air for a moment
+    if (armed() && countdown <= 0) launcher.aim(dt, aimer(), p, cam); else { launcher.target = null; launcher.up *= 0.9; }
+    step(state === 'over' ? dt * 0.55 : dt * slow); U.uSpeed.value = p.v;
   }
   music.set((state === 'play' || state === 'over' || (state === 'paused' && resumeTo === 'play') || state === 'calib') && !settings.mute, state !== 'play' || !sim);
   const g = clamp(Math.ceil((p.v - 6) / 12), 1, 6), rpm = clamp(0.3 + ((p.v - 6) / 12 - (g - 1)) * 0.45 + throttle * 0.12, 0.15, 1);
   sound.set(sim && state !== 'menu', { rpm, v: p.v, load: Math.max(0, throttle), steer });
   const carYaw = placeCamera(dt);
-  cockpit.update({ steer: clamp(p.vx / 9, -1, 1) * 0.75 + steer * 0.25, kmh: p.v * 3.6, rpm, boost: Math.max(0, throttle) });
+  cockpit.update({ steer: clamp(p.vx / 9, -1, 1) * 0.75 + steer * 0.25, kmh: p.v * 3.6, rpm, boost: Math.max(0, throttle), dt, aim: { up: launcher.up, x: aimer().x, y: aimer().y, kick: launcher.shot, ammo: launcher.ammo, hand: armed() && hand.on, right: hand.right } });
 
   cockpit.renderMirrors(renderer, world.scene, cam.position, carYaw, frame);
   renderer.clear(); renderer.render(world.scene, cam); renderer.clearDepth(); renderer.render(cockpit.scene, cab);
@@ -300,7 +335,7 @@ $('again').onclick = startRun; $('toMenu').onclick = () => { world.finish.visibl
 const openSettings = (from) => { resumeTo = from; body.classList.toggle('tune', useHead); $('pauseT').textContent = from === 'play' ? 'Paused' : 'Settings'; $('resume').textContent = from === 'play' ? 'Resume' : 'Done'; $('recal').hidden = !useHead || from !== 'play'; setState('paused'); };
 const resume = () => setState(resumeTo);
 $('resume').onclick = resume; $('recal').onclick = () => calibrate('play-resume'); $('openSet').onclick = () => openSettings('menu');
-$('reset').onclick = () => { Object.assign(settings, { mode: 'natural', sens: 1, pedal: 1, dead: 0.08, hold: true }); applySettings(); };
+$('reset').onclick = () => { Object.assign(settings, { mode: 'natural', sens: 1, pedal: 1, dead: 0.08, hold: true, aimS: 1 }); applySettings(); };
 const pause = () => { if (state === 'play') openSettings('play'); };
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('select,input')) { if (e.code === 'Escape') resume(); return; }
@@ -316,5 +351,5 @@ addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', 
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 tracker.preload(new URLSearchParams(location.search).get('delegate') || undefined).catch(() => {}); // any error is shown when Play is pressed
-if (new URLSearchParams(location.search).has('debug')) window.game = { chaos, ads, world, applySettings, music, settings, damage, p, head, tracker, traffic, cockpit, renderer, cam, cab, get run() { return run; }, get state() { return state; }, get fps() { return 1000 / frameMs; }, startRun, setClock: (v) => { clock = v; }, autopilot, setScale: (v) => { scale = v; resize(); }, step, fakeHead: (o) => { useHead = true; Object.assign(head.pose, o); head.update = () => {}; head.visible = () => true; } };
+if (new URLSearchParams(location.search).has('debug')) window.game = { launcher, hand, mouse, chaos, ads, world, applySettings, music, settings, damage, p, head, tracker, traffic, cockpit, renderer, cam, cab, get run() { return run; }, get state() { return state; }, get fps() { return 1000 / frameMs; }, startRun, setClock: (v) => { clock = v; }, autopilot, setScale: (v) => { scale = v; resize(); }, step, fakeHead: (o) => { useHead = true; Object.assign(head.pose, o); head.update = () => {}; head.visible = () => true; } };
 requestAnimationFrame(loop);

@@ -10,7 +10,7 @@ export class Cockpit {
   constructor(renderer) {
     this.scene = new THREE.Scene();
     this.mat = solid({ bend: 0, fog: 0, sun: new THREE.Vector3(-0.35, 0.8, 0.5) });
-    this.#shell(); this.#dash(); this.#wheel(); this.#mirrors(renderer); this.#glass();
+    this.#shell(); this.#dash(); this.#wheel(); this.#mirrors(renderer); this.#glass(); this.#pod();
   }
   mesh(b, parent = this.scene) { const m = new THREE.Mesh(b.build(), this.mat); m.frustumCulled = false; parent.add(m); return m; }
 
@@ -97,6 +97,23 @@ export class Cockpit {
     });
   }
 
+  // Twin rocket tubes that rise out of the bonnet when you raise a finger.
+  #pod() {
+    const O = [0.36, -0.335, -1.42], hatch = new Builder(); hatch.box(O[0], O[1] + 0.012, O[2], 0.34, 0.012, 0.34, INK); this.hatch = this.mesh(hatch);
+    this.pod = new THREE.Group(); this.pod.position.set(...O); this.scene.add(this.pod); const b = new Builder();
+    b.rod([0, -0.1, 0], [0, 0.03, 0], 0.05, 0.035, IN2, 0, 8); this.mesh(b, this.pod); this.gun = new THREE.Group(); this.gun.position.y = 0.055; this.pod.add(this.gun);
+    const g = new Builder(); g.box(0, 0, 0, 0.07, 0.05, 0.2, IN).box(0, 0.032, -0.02, 0.03, 0.018, 0.1, TRIM);
+    for (const s of [-1, 1]) g.rod([s * 0.062, 0, 0.17], [s * 0.062, 0, -0.17], 0.04, 0.04, '#5d5480', 0, 10).rod([s * 0.062, 0, -0.16], [s * 0.062, 0, -0.19], 0.046, 0.046, BODY, 0, 10).rod([s * 0.062, 0, 0.15], [s * 0.062, 0, 0.18], 0.046, 0.046, INK, 0, 10).rod([s * 0.062, 0, 0.176], [s * 0.062, 0, 0.184], 0.03, 0.03, '#1a1428', 0, 10);
+    this.mesh(g, this.gun);
+    const led = (c) => [-1, 1].map((s) => { const q = new Builder(); q.box(s * 0.062, 0.046, 0.1, 0.022, 0.012, 0.05, c, 1); return this.mesh(q, this.gun); }); this.ready = led('#8dff7a'); this.empty = led('#ff3b22');
+    // your pointing hand: fist, thumb, and one straight finger
+    this.point = [-1, 1].map((s) => {
+      const h = new Builder(); h.geom(new THREE.IcosahedronGeometry(0.03, 1), SKIN, 0, new THREE.Matrix4().makeScale(0.95, 1.1, 1.25)).rod([0, 0.016, -0.02], [0, 0.019, -0.062], 0.0098, 0.009, SKIN, 0, 7).rod([0, 0.019, -0.062], [0, 0.02, -0.1], 0.009, 0.0068, SKIN, 0, 7).rod([-s * 0.016, 0.022, 0.006], [-s * 0.022, 0.052, -0.012], 0.0095, 0.007, SKIN, 0, 6);
+      for (let i = 0; i < 3; i++) h.rod([-s * 0.004, 0.002 - i * 0.0145, -0.034], [-s * 0.03, 0.002 - i * 0.0145, -0.026], 0.0088, 0.008, '#eaa67f', 0, 6);
+      const m = this.mesh(h); m.visible = false; return m;
+    }); this.raise = [0, 0];
+  }
+
   #mirrors(renderer) {
     const make = (w, h, fov, yaw) => {
       const rt = new THREE.WebGLRenderTarget(w, h, { samples: 2 }), cam = new THREE.PerspectiveCamera(fov, w / h, 0.5, 260);
@@ -138,16 +155,22 @@ export class Cockpit {
   }
   clearCracks() { this.crackCanvas.getContext('2d').clearRect(0, 0, 1024, 512); this.crack.visible = false; }
 
-  update({ steer, kmh, rpm, boost }) {
+  update({ steer, kmh, rpm, boost, aim, dt = 0.016 }) {
     this.wheel.rotation.z = -steer * 1.35;
     const a = (f) => (220 - 260 * Math.min(1, Math.max(0, f))) * Math.PI / 180;
     this.rpm.rotation.z = a(rpm); this.spd.rotation.z = a(kmh / 280); this.boost.rotation.z = a(boost);
     const p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3();
     this.wheel.parent.updateMatrixWorld(true);
-    for (const { grip, arm, shoulder } of this.arms) {
-      grip.rotation.z = steer * 0.8; grip.getWorldPosition(p); d.copy(shoulder).sub(p);
+    const up_ = aim?.up || 0; this.pod.visible = this.hatch.visible = up_ > 0.02;
+    if (this.pod.visible) { this.pod.position.y = -0.45 + 0.115 * up_; this.gun.rotation.set(aim.y * 0.32 - 0.02 + aim.kick * 0.25, -aim.x * 0.75, 0, 'YXZ'); this.gun.position.z = aim.kick * 0.07; for (const i of [0, 1]) { this.ready[i].visible = aim.ammo > i; this.empty[i].visible = aim.ammo <= i; } }
+    this.arms.forEach(({ grip, arm, shoulder }, i) => {
+      grip.rotation.z = steer * 0.8; grip.getWorldPosition(p);
+      const want = aim?.hand && (i === 1) === aim.right ? 1 : 0, k = this.raise[i] += (want - this.raise[i]) * (1 - Math.exp(-12 * dt)), q = this.point[i], s = i ? 1 : -1; // hand off the wheel
+      grip.visible = k < 0.12; q.visible = !grip.visible;
+      if (q.visible) { const e = k * k * (3 - 2 * k); p.lerp(d.set(s * 0.27 + aim.x * 0.09, -0.165 + aim.y * 0.07 + aim.kick * 0.025, -0.56), e); q.position.copy(p); q.rotation.set(0.12 + aim.y * 0.35 + aim.kick * 0.5, -aim.x * 0.6 + s * 0.22, 0, 'YXZ'); }
+      d.copy(shoulder).sub(p);
       arm.position.copy(p); arm.scale.set(1, d.length(), 1); arm.quaternion.setFromUnitVectors(up, d.normalize());
-    }
+    });
   }
 
   // One mirror per frame is plenty.

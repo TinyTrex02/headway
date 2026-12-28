@@ -3,15 +3,21 @@ import { Builder } from './builder.js';
 
 const GLASS = '#3b3a5a', DARK = '#2c2640', TYRE = '#221d33', TAIL = '#ff4a3a', AMBER = '#ffa640', HEAD = '#fff0c8', PLATE = '#e6dccb';
 export const TYPES = {
-  sedan: { w: 1.8, l: 4.6, weight: 5, colors: ['#5f8fc4', '#d9d3dc', '#b9554c', '#4a4f7e', '#c98f9d', '#8d86a8'] },
-  hatch: { w: 1.74, l: 3.9, weight: 3, colors: ['#d98a96', '#69a59b', '#e0b266', '#cfc9d6'] },
-  taxi: { w: 1.8, l: 4.6, weight: 1.5, colors: ['#f0b84a'] },
-  van: { w: 2.0, l: 5.2, weight: 2, colors: ['#dcd5df', '#7fa3c9', '#c7674f'] },
-  bus: { w: 2.5, l: 11, weight: 1.2, colors: ['#5f94d6', '#cfc6da'] },
-  box: { w: 2.4, l: 8, weight: 1.6, colors: ['#e0573c', '#c9bfd2', '#5a8f96'] },
-  semi: { w: 2.5, l: 15.5, weight: 1.2, colors: ['#a89bc0', '#d85c3f', '#6f8db8'] },
+  sedan: { h: 1.42, brake: 0.76, w: 1.8, l: 4.6, weight: 5, colors: ['#5f8fc4', '#d9d3dc', '#b9554c', '#4a4f7e', '#c98f9d', '#8d86a8'] },
+  hatch: { h: 1.48, brake: 0.78, w: 1.74, l: 3.9, weight: 3, colors: ['#d98a96', '#69a59b', '#e0b266', '#cfc9d6'] },
+  taxi: { h: 1.5, brake: 0.76, w: 1.8, l: 4.6, weight: 1.5, colors: ['#f0b84a'] },
+  van: { h: 2.08, brake: 0.9, w: 2.0, l: 5.2, weight: 2, colors: ['#dcd5df', '#7fa3c9', '#c7674f'] },
+  bus: { h: 3.0, brake: 0.95, w: 2.5, l: 11, weight: 1.2, colors: ['#5f94d6', '#cfc6da'] },
+  box: { h: 3.5, brake: 0.72, w: 2.4, l: 8, weight: 1.6, colors: ['#e0573c', '#c9bfd2', '#5a8f96'] },
+  semi: { h: 4.0, brake: 0.82, w: 2.5, l: 15.5, weight: 1.2, colors: ['#a89bc0', '#d85c3f', '#6f8db8'] },
 };
 const cache = new Map();
+// Brake lights: a hot core in a wide glow, shown only while slowing.
+export function brakeGeometry(type) {
+  const key = 'brake' + type, { w, l, brake } = TYPES[type];
+  if (!cache.has(key)) { const b = new Builder(); for (const s of [-1, 1]) b.box(s * (w / 2 - 0.27), brake, l / 2 + 0.035, 0.52, 0.24, 0.06, '#ff2a1c', 1).box(s * (w / 2 - 0.27), brake, l / 2 + 0.05, 0.36, 0.12, 0.06, '#ffd9b8', 1); cache.set(key, b.build()); }
+  return cache.get(key);
+}
 
 function wheels(b, x, zs, r = 0.33) {
   for (const z of zs) for (const s of [-1, 1]) {

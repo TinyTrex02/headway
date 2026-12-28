@@ -1,20 +1,24 @@
-// Camera + worker plumbing. Emits raw head poses.
+// Camera + worker plumbing. Emits raw head poses, and hand positions when asked.
 export class Tracker {
-  constructor(video) { this.video = video; this.onPose = () => {}; this.onError = () => {}; this.ms = 0; this.hz = 0; }
+  constructor(video) { this.video = video; this.onPose = () => {}; this.onError = () => {}; this.onHand = () => {}; this.ms = 0; this.hz = 0; }
+
+  // Started from a blob so the worker inherits the page's security policy, even on hosts without custom headers.
+  #spawn() {
+    const src = URL.createObjectURL(new Blob([`import ${JSON.stringify(new URL('./tracker-worker.js', import.meta.url).href)};`], { type: 'text/javascript' }));
+    return new Worker(src, { type: 'module' });
+  }
 
   // Load the model ahead of time so pressing Play is instant. CPU by default: it measured faster than
   // the GPU path here and leaves the GPU entirely to the game.
   preload(delegate = 'CPU') {
     if (this.ready) return this.ready;
-    // Started from a blob so the worker inherits the page's security policy, even on hosts without custom headers.
-    const src = URL.createObjectURL(new Blob([`import ${JSON.stringify(new URL('./tracker-worker.js', import.meta.url).href)};`], { type: 'text/javascript' }));
-    const w = this.worker = new Worker(src, { type: 'module' });
+    const w = this.worker = this.#spawn();
     this.ready = new Promise((ok, no) => {
       w.onerror = (e) => no(new Error(e.message || 'Face tracker failed to load'));
       w.onmessage = ({ data }) => {
         if (data.type === 'ready') { this.delegate = data.delegate; ok(); }
         else if (data.type === 'error') { no(new Error(data.message)); if (this.stream) this.onError(data.message); }
-        else if (data.type === 'idle') this.busy = false;
+        else if (data.type === 'idle') w.busy = false;
         else if (data.type === 'warn') console.warn(data.message);
         else if (data.type === 'pose') this.#pose(data);
       };
@@ -35,31 +39,48 @@ export class Tracker {
       this.video.srcObject = this.stream;
       await Promise.all([this.video.play(), ready]);
     } catch (e) { this.stop(); throw e; }
-    this.#pump();
+    this.stream.getVideoTracks()[0].addEventListener('ended', () => this.onError('The camera was disconnected.'));
+    this.#pump(this.worker);
   }
 
-  #pump() {
-    const track = this.stream.getVideoTracks()[0];
-    track.addEventListener('ended', () => this.onError('The camera was disconnected.'));
+  // Hand tracking loads the first time it is wanted, and rests whenever it isn't.
+  setHand(on) {
+    if (this.handOn === on || (on && !this.stream)) return; this.handOn = on;
+    if (this.hand) { this.hand.postMessage({ type: 'active', on }); return; }
+    if (!on) return;
+    const w = this.hand = this.#spawn();
+    const fail = (m) => { console.warn('Hand tracking:', m); w.terminate(); if (this.hand === w) { this.hand = null; this.onHandError?.(); } };
+    w.onerror = (e) => fail(e.message);
+    w.onmessage = ({ data }) => {
+      if (data.type === 'ready') this.#pump(w);
+      else if (data.type === 'idle') w.busy = false;
+      else if (data.type === 'error') fail(data.message);
+      else if (data.type === 'hand') { this.handMs = data.ms; this.onHand({ ...data, t: data.t - performance.timeOrigin }); }
+    };
+    w.postMessage({ type: 'init', task: 'hand', delegate: 'CPU' });
+  }
+
+  #pump(w) {
+    if (!this.stream) return; const track = this.stream.getVideoTracks()[0];
     // Fast path: camera frames go straight to the worker and never wait on the main thread.
     if ('MediaStreamTrackProcessor' in window) {
       try {
         const { readable } = new MediaStreamTrackProcessor({ track: track.clone(), maxBufferSize: 1 });
-        this.worker.postMessage({ type: 'stream', readable }, [readable]);
+        w.postMessage({ type: 'stream', readable }, [readable]);
         return;
       } catch { /* fall through */ }
     }
     const v = this.video;
     const next = v.requestVideoFrameCallback ? (f) => v.requestVideoFrameCallback(f) : (f) => requestAnimationFrame(f);
     const tick = async () => {
-      if (!this.worker) return;
+      if (w !== this.worker && w !== this.hand) return;
       next(tick);
-      if (this.busy || v.readyState < 2) return; // skip, never queue: only the newest frame matters
-      this.busy = true;
+      if (w.busy || v.readyState < 2) return; // skip, never queue: only the newest frame matters
+      w.busy = true;
       try {
         const t = performance.timeOrigin + performance.now(), img = await createImageBitmap(v);
-        this.worker.postMessage({ type: 'frame', img, t }, [img]);
-      } catch { this.busy = false; }
+        w.postMessage({ type: 'frame', img, t }, [img]);
+      } catch { w.busy = false; }
     };
     next(tick);
   }
@@ -83,6 +104,6 @@ export class Tracker {
 
   stop() {
     this.stream?.getTracks().forEach((t) => t.stop());
-    this.worker?.terminate(); this.worker = this.ready = this.stream = null; this.busy = false;
+    this.worker?.terminate(); this.hand?.terminate(); this.worker = this.hand = this.ready = this.stream = null; this.handOn = false;
   }
 }

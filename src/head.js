@@ -2,7 +2,7 @@
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // One Euro filter: heavy smoothing when still, almost none when moving fast.
-class OneEuro {
+export class OneEuro {
   constructor(minCut, beta) { this.minCut = minCut; this.beta = beta; this.reset(); }
   reset() { this.v = null; this.d = 0; }
   push(x, dt) {
