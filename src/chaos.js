@@ -94,7 +94,8 @@ this.blob = b.build();
   }
 
   begin(kind, p) {
-    const close = Math.max(4, p.v - 26), room = ROAD.has(kind) ? p.v * 0.75 + 8 : 0, ok = this.traffic.cars.filter((c) => !c.air && c.l < 6 && c.s - p.s > 24 + close * 1.2 + room && c.s - p.s < 80 + close * 1.6 + room && Math.abs(c.x - p.x) < 8);
+    if (p.y > 1) return false;
+    const close = Math.max(4, p.v - 26), room = ROAD.has(kind) ? p.v * 0.75 + 8 : 0, ok = this.traffic.cars.filter((c) => !c.air && !c.drive && c.type !== 'ramp' && c.l < 6 && c.s - p.s > 24 + close * 1.2 + room && c.s - p.s < 80 + close * 1.6 + room && Math.abs(c.x - p.x) < 8);
     if (!ok.length) return false;
     const c = ok.sort((a, b) => a.s - b.s)[0], h = c.type === 'van' ? 2.05 : 1.4;
     this.att = { kind, c, t: 0, h, lock: p.x, T: kind === 'rocket' ? 1.7 : 1.05, fired: false };
@@ -140,6 +141,12 @@ this.blob = b.build();
     const d0 = c.s - p.s, T = Math.min(1.35, Math.max(0.85, d0 / (Math.max(5, p.v - c.v) + 32))); make(T, p.x, p.s + p.v * T + GLASS, 1.05);
   }
 
+  // From the police helicopter, down one lane.
+  missile(src, lane, p) {
+    const T = 0.8, o = { kind: 'rocket', from: src, t: 0, T, tx: lane, x: src.x, y: src.y - 1, s: src.s, live: true, land: 0, g: 0, k: 1.5, wx: 0, wz: 0, rx: 0, rz: 0, vx: 0, vy: 0, m: this.M(this.geo.rocket, this.scene) };
+    o.x0 = o.x; o.y0 = o.y; o.vs = (p.s + p.v * T + GLASS - o.s) / T; o.m.scale.setScalar(1.7); this.shots.push(o); this.hooks.toss('rocket');
+  }
+
   // Did this item touch a car on its way from its last position? Tested against the car's real shape, so windscreens deflect upward.
   #touch(o, h) {
     for (const c of this.traffic.cars) {
@@ -177,7 +184,7 @@ this.blob = b.build();
   }
   #detonate(o, p) {
     const d = o.s - p.s; this.explode(o.x, 0.4, o.s);
-    if (d < 7.5 && d > -4) { if (Math.abs(p.x - o.x) < 2.45) this.hooks.hurt((o.x - p.x) / 2, 'grenade'); else this.hooks.bonus('GRENADE DODGED', 120); } else if (d > 0) this.hooks.bonus('FRIENDLY FIRE', 150);
+    if (d < 7.5 && d > -4) { if (Math.abs(p.x - o.x) < 2.45 && p.y < 2.5) this.hooks.hurt((o.x - p.x) / 2, 'grenade'); else this.hooks.bonus('GRENADE DODGED', 120); } else if (d > 0) this.hooks.bonus('FRIENDLY FIRE', 150);
     return false;
   }
   #splashRoad(o) { this.#spray(o, o.x, 0.2, o.s, 0); o.live = false; o.flat = true; o.vx = o.vs = o.vy = 0; o.y = 0.05; o.m.geometry = this.goo[o.kind]; o.m.rotation.set(-Math.PI / 2, 0, R() * 6); o.m.scale.setScalar(0.75); }
@@ -187,7 +194,7 @@ this.blob = b.build();
     o.t += h;
     if (o.flat) return true;
     if (o.kind === 'rocket') {
-      const f = o.t / o.T, k = Math.min(1, f * 4); o.s += o.vs * h; o.x = o.x0 + (o.tx - o.x0) * k; o.y = o.y0 + (1.15 - o.y0) * k;
+      const f = o.t / o.T, k = Math.min(1, f * (o.k || 4)); o.s += o.vs * h; o.x = o.x0 + (o.tx - o.x0) * k; o.y = o.y0 + (1.15 - o.y0) * k;
       const q = this.#touch(o, h); if (q) { this.explode(q.c.x, 1, q.c.s, 1.2); if (o.s > p.s) this.hooks.bonus('FRIENDLY FIRE', 250); return false; }
     } else {
       o.vy -= (o.live ? o.g : G) * h; o.x += o.vx * h; o.y += o.vy * h; o.s += o.vs * h; o.rx += o.wx * h; o.rz += o.wz * h;
@@ -204,10 +211,10 @@ this.blob = b.build();
     }
     const d = o.s - p.s + p.v * this.lag, was = o.d ?? 1e9, dx = Math.abs(p.x - (o.kind === 'rocket' ? o.tx : o.x)); o.d = d;
     if (o.kind === 'grenade') return o.land && d < 7 ? this.#detonate(o, p) : true;
-    if (o.kind === 'banana' && o.live) { if (o.land && was > 2 && d <= 2 && dx < 1.15) { this.hooks.slip(Math.sign(o.x - p.x) || 1); return false; } return true; }
+    if (o.kind === 'banana' && o.live) { if (o.land && was > 2 && d <= 2 && dx < 1.15 && p.y < 0.6) { this.hooks.slip(Math.sign(o.x - p.x) || 1); return false; } return true; }
     if (o.live && was > GLASS && d <= GLASS + 0.02) { // reached the windscreen
       o.live = false; const rocket = o.kind === 'rocket';
-      if (dx < (rocket ? 1.45 : 1.3) && o.y > 0.6 && o.y < 2.3) { if (rocket) { this.explode(o.x, 1, p.s + 3, 0.9); this.hooks.hurt((o.x - p.x) / 2, 'rocket'); } else this.splat(o.kind); return false; }
+      if (dx < (rocket ? 1.45 : 1.3) && o.y - p.y > 0.6 && o.y - p.y < 2.3) { if (rocket) { this.explode(o.x, 1, p.s + 3, 0.9); this.hooks.hurt((o.x - p.x) / 2, 'rocket'); } else this.splat(o.kind); return false; }
       this.hooks.bonus(rocket ? 'ROCKET DODGED' : 'DODGED', rocket ? 200 : 60); o.past = true;
     } else if (!o.live && !o.past && was > 2.4 && d <= 2.4 && dx < 1.15 && o.y < 2) { // debris: your bumper knocks it aside
       o.past = true; o.vs = p.v + 3 + R() * 4; o.vx = (Math.sign(o.x - p.x) || 1) * (4 + R() * 3); o.vy = 2 + R() * 3; o.wx = 12; this.hooks.thud(o.kind, o.x, 2);

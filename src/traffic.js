@@ -23,9 +23,10 @@ export class Traffic {
     })();
     this.scene.add(c.mesh); return c;
   }
-  #dress(c) {
+  #dress(c, type) {
+    c.drive = c.cop = null; c.y = 0; c.flat = false; c.mesh.scale.y = 1;
     c.goo?.forEach((m) => m.removeFromParent()); c.goo = [];
-    c.type = pickType(); const t = TYPES[c.type]; c.w = t.w; c.l = t.l; c.h = t.h; c.br.geometry = brakeGeometry(c.type); c.br.visible = false; c.marked = false; c.burn = 0; c.dip = 0;
+    c.type = type || pickType(); const t = TYPES[c.type]; c.w = t.w; c.l = t.l; c.h = t.h; c.br.geometry = brakeGeometry(c.type); c.br.visible = false; c.marked = false; c.burn = 0; c.dip = 0;
     c.mesh.geometry = carGeometry(c.type, pick(t.colors));
     c.bl.forEach((m, i) => { m.position.set((i ? 1 : -1) * (t.w / 2 - 0.05), 0.95, t.l / 2 + 0.03); m.visible = false; });
   }
@@ -36,8 +37,10 @@ export class Traffic {
   #clear(lane, s, l, me, gapF, gapB) {
     return this.cars.every((o) => o === me || (o.lane !== lane && o.to !== lane) || (o.s > s ? o.s - s > gapF + (o.l + l) / 2 : s - o.s > gapB + (o.l + l) / 2));
   }
-  spawn(lane, s, slower = 1) {
-    const c = this.#make(); this.#dress(c);
+  // A car something else steers: a police cruiser, or one up on a bridge.
+  add(type, o) { const c = this.#make(); this.#dress(c, type); Object.assign(c, { lane: -9, to: -9, v0: 30, blink: 0, think: 1e9, passed: false, hit: 0, honk: 0, spin: 0, shove: 0, air: null }, o); this.cars.push(c); return c; }
+  spawn(lane, s, slower = 1, type) {
+    const c = this.#make(); this.#dress(c, type);
     if (!this.#clear(lane, s, c.l, null, 9, 9)) { this.scene.remove(c.mesh); this.free.push(c); return null; }
     Object.assign(c, { lane, to: lane, x: laneX(lane), s, v0: SPEED[lane] * (0.9 + Math.random() * 0.2) * slower, blink: 0, think: 1 + Math.random() * 6, passed: false, hit: 0, honk: 0, spin: 0, shove: 0, air: null });
     if (c.l > 7) c.v0 *= 0.9; c.v = c.v0; this.cars.push(c); return c;
@@ -59,8 +62,9 @@ export class Traffic {
         c.mesh.position.set(c.x, Math.max(-6, a.y), p.s - c.s); c.mesh.rotation.set(a.r * 4, a.r * 2, a.r * a.side * -5);
         if (a.y < -5 || c.s < p.s - 40) { this.scene.remove(c.mesh); this.free.push(c); this.cars.splice(i, 1); } continue;
       }
+      if (c.drive) { if (c.s < p.s - 110 || c.s > p.s + 620) { this.scene.remove(c.mesh); this.free.push(c); this.cars.splice(i, 1); } else c.drive(c, dt, p, time); continue; }
       for (const o of this.cars) if (o !== c && !o.air && (o.lane === c.lane || o.to === c.lane || o.lane === c.to || o.to === c.to) && o.s > c.s) { const g = o.s - c.s - (o.l + c.l) / 2; if (g < gap) { gap = g; lv = o.v; } }
-      if (p.s > c.s && Math.abs(p.x - c.x) < (p.w + c.w) / 2 + 0.2) { const g = p.s - c.s - (p.l + c.l) / 2; if (g < gap) { gap = g; lv = p.v; } }
+      if (p.s > c.s && p.y < 2 && Math.abs(p.x - c.x) < (p.w + c.w) / 2 + 0.2) { const g = p.s - c.s - (p.l + c.l) / 2; if (g < gap) { gap = g; lv = p.v; } }
       // Intelligent Driver Model
       const want = 3 + c.v * 0.9 + (c.v * (c.v - lv)) / 7, acc = 2 * (1 - (c.v / c.v0) ** 4 - (gap < 1e8 ? (want / Math.max(gap, 0.5)) ** 2 : 0));
       c.v = Math.max(0, c.v + Math.max(-9, acc) * dt); c.s += c.v * dt;
@@ -99,10 +103,10 @@ export class Traffic {
     const opts = [c.lane - 1, c.lane + 1].filter((l) => l >= 0 && l < LANES && this.#clear(l, c.s, c.l, c, 6, 9));
     if (!opts.length) return; c.want = pick(opts); if (!this.#cutsOff(c, p)) c.blink = delay;
   }
-  launch(c, side) { if (c.air) return; c.air = { y: 0, vy: 11, vx: (side > 0 ? 15 - c.x : -15 - c.x) / 1.9, side, r: 0 }; c.bl[0].visible = c.bl[1].visible = false; }
+  launch(c, side, vy = 11) { if (c.air) return; c.air = { y: c.y || 0, vy, vx: (side > 0 ? 15 - c.x : -15 - c.x) / 1.9, side, r: 0 }; c.bl[0].visible = c.bl[1].visible = false; }
   // Are all lanes covered by one clump of cars? Returns that clump, front car first.
   wall(p, from, to) {
-    const near = this.cars.filter((c) => !c.air && c.s - p.s > from && c.s - p.s < to);
+    const near = this.cars.filter((c) => !c.air && !c.drive && c.s - p.s > from && c.s - p.s < to);
     for (const c of near) {
       const g = near.filter((o) => Math.abs(o.s - c.s) < (o.l + c.l) / 2 + 9), lanes = new Set(g.flatMap((o) => [o.lane, o.to]));
       if (lanes.size === LANES) return g.sort((a, b) => b.s - a.s);

@@ -10,7 +10,7 @@ export class Cockpit {
   constructor(renderer) {
     this.scene = new THREE.Scene();
     this.mat = solid({ bend: 0, fog: 0, sun: new THREE.Vector3(-0.35, 0.8, 0.5) });
-    this.#shell(); this.#dash(); this.#wheel(); this.#mirrors(renderer); this.#glass(); this.#pod();
+    this.#shell(); this.#dash(); this.#wheel(); this.#mirrors(renderer); this.#glass(); this.#pod(); this.#wounds();
   }
   mesh(b, parent = this.scene) { const m = new THREE.Mesh(b.build(), this.mat); m.frustumCulled = false; parent.add(m); return m; }
 
@@ -69,7 +69,7 @@ export class Cockpit {
       }
       g.fillStyle = '#cbbccb'; g.font = '600 25px "Avenir Next Condensed",sans-serif'; g.textAlign = 'center'; g.fillText(label, 0, 74);
       const t = new THREE.CanvasTexture(c); t.anisotropy = 8;
-      const f = new THREE.Mesh(new THREE.CircleGeometry(r, 12), new THREE.MeshBasicMaterial({ map: t })); f.position.set(x, y, -0.6); this.scene.add(f);
+      const f = new THREE.Mesh(new THREE.CircleGeometry(r, 12), new THREE.MeshBasicMaterial({ map: t })); f.position.set(x, y, -0.6); this.scene.add(f); (this.faces ??= []).push(f);
       const ring = new Builder(); ring.geom(new THREE.TorusGeometry(r, r * 0.11, 4, 10), BONE, 0, new THREE.Matrix4().makeTranslation(x, y, -0.597)); this.mesh(ring);
       const n = new Builder(); n.box(r * 0.34, 0, 0, r * 0.95, r * 0.11, 0.003, '#ff5a3c', 1).rod([0, 0, -0.002], [0, 0, 0.005], r * 0.12, r * 0.1, INK);
       const needle = this.mesh(n); needle.position.set(x, y, -0.592); return needle;
@@ -112,6 +112,16 @@ export class Cockpit {
       for (let i = 0; i < 3; i++) h.rod([-s * 0.004, 0.002 - i * 0.0145, -0.034], [-s * 0.03, 0.002 - i * 0.0145, -0.026], 0.0088, 0.008, '#eaa67f', 0, 6);
       const m = this.mesh(h); m.visible = false; return m;
     }); this.raise = [0, 0];
+  }
+
+  // What a beaten-up car looks like from inside.
+  #wounds() {
+    const b = new Builder(); b.geom(new THREE.IcosahedronGeometry(1, 1), '#a08d9f', 0); const g = b.build(); this.fumes = Array.from({ length: 16 }, (_, i) => { const m = new THREE.Mesh(g, this.mat); m.frustumCulled = false; m.visible = false; this.scene.add(m); return { m, k: i / 16, x: Math.random() }; });
+    const w = new Builder(); w.box(0, -0.315, -0.6, 0.05, 0.02, 0.01, '#ff2b1c', 1).box(-0.2, -0.325, -0.6, 0.03, 0.014, 0.01, '#ffb03c', 1).box(0.2, -0.325, -0.6, 0.03, 0.014, 0.01, '#ffb03c', 1); this.alarm = this.mesh(w); this.alarm.visible = false;
+  }
+  setHealth(hp, dt, time) {
+    const bad = Math.max(0, (45 - hp) / 45), flick = hp < 22 && Math.sin(time * 31) * Math.sin(time * 7.3) > 0.35 ? 0.35 : 1; for (const f of this.faces) f.material.color.setScalar(flick); this.alarm.visible = hp < 30 && time * 2.4 % 1 < 0.55;
+    for (const f of this.fumes) { f.m.visible = bad > 0; if (!bad) continue; f.k += dt * 0.95; if (f.k > 1) { f.k -= 1; f.x = Math.random(); } f.m.position.set(0.5 + f.x * 0.22 + f.k * 0.28, -0.4 + f.k * 0.34, -1.6 + f.k * 0.4); f.m.scale.setScalar((0.02 + 0.05 * f.k) * Math.min(1, (1 - f.k) * 3) * (0.45 + bad * 0.75)); f.m.rotation.set(f.x * 6, f.k * 3, 0); }
   }
 
   #mirrors(renderer) {

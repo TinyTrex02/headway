@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { Builder } from './builder.js';
 
 const GLASS = '#3b3a5a', DARK = '#2c2640', TYRE = '#221d33', TAIL = '#ff4a3a', AMBER = '#ffa640', HEAD = '#fff0c8', PLATE = '#e6dccb';
+export const RAMP = 2.4; // height of a ramp truck's top edge
 export const TYPES = {
+  police: { h: 1.6, brake: .76, w: 1.8, l: 4.6, weight: 0, colors: ['#f2f0f6'] },
+  ramp: { h: 2.4, brake: .5, w: 2.7, l: 9, weight: 0, colors: ['#ffc23d'] },
   sedan: { h: 1.42, brake: 0.76, w: 1.8, l: 4.6, weight: 5, colors: ['#5f8fc4', '#d9d3dc', '#b9554c', '#4a4f7e', '#c98f9d', '#8d86a8'] },
   hatch: { h: 1.48, brake: 0.78, w: 1.74, l: 3.9, weight: 3, colors: ['#d98a96', '#69a59b', '#e0b266', '#cfc9d6'] },
   taxi: { h: 1.5, brake: 0.76, w: 1.8, l: 4.6, weight: 1.5, colors: ['#f0b84a'] },
@@ -47,6 +50,13 @@ function car(b, t, paint, { roof, cabin, tail }) {
 const BUILD = {
   sedan: (b, t, c) => car(b, t, c, { roof: 1.42, tail: 0.93, cabin: [1.55, -0.95, 0.85, -0.25] }),
   taxi(b, t, c) { BUILD.sedan(b, t, c); b.box(0, 1.5, 0.3, 0.5, 0.17, 0.2, '#ffe9a8', 1).box(0, 0.7, 0, 1.83, 0.1, 2.6, DARK); },
+  police(b, t, c) { BUILD.sedan(b, t, c); b.box(0, 0.66, 0, 1.83, 0.34, 1.9, '#2d3561').box(0, 0.6, 2.32, 1.1, 0.12, 0.04, '#2d3561').box(0, 1.47, 0.25, 1.4, 0.08, 0.42, DARK).box(0, 0.55, -2.36, 1.3, 0.5, 0.12, DARK); },
+  ramp(b, t, c) { // a flatbed that is all ramp
+    const { w, l } = t, z = l / 2, x = w / 2; b.extrude([[z, 0.12], [z, 0.24], [-z, RAMP], [-z, RAMP - 0.35]], -x, x, '#6a5a78');
+    for (const s of [-1, 1]) b.extrude([[z - 0.1, 0.2], [z - 0.1, 0.42], [-z, RAMP + 0.18], [-z, RAMP - 0.5]], s > 0 ? x - 0.14 : -x, s > 0 ? x : -x + 0.14, c);
+    const Y = (q) => 0.24 + (z - q) / l * (RAMP - 0.24) + 0.03; for (let i = 0; i < 4; i++) { const q = z - 1.2 - i * 2; for (const s of [-1, 1]) b.quad([s * 0.95, Y(q), q], [0, Y(q - 1.1), q - 1.1], [0, Y(q - 1.7), q - 1.7], [s * 0.95, Y(q - 0.6), q - 0.6], '#ffd257', 1, [0, -20, q]); }
+    b.box(0, 0.75, -z + 1.3, w * 0.9, 1.1, 2.4, c).box(0, 0.98, -z + 0.08, w * 0.8, 0.45, 0.06, GLASS).box(0, 0.62, -0.4, 1.1, 0.4, l - 3, DARK); lights(b, w, z - 0.1, z, 0.5, 0.16, 0.3); wheels(b, x, [z - 2.6, z - 3.6, -z + 1.3], 0.42);
+  },
   hatch: (b, t, c) => car(b, t, c, { roof: 1.48, tail: 0.95, cabin: [1.88, -0.85, 1.45, -0.15] }),
   van(b, t, c) {
     const { w, l } = t, z = l / 2;

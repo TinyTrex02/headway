@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U, WALL } from './shading.js';
 import { Builder } from './builder.js';
+import { LEN } from './bridge.js';
 
 // Big roadside billboards. Original jokes, painted onto canvases at load time.
 const W = 1024, H = 512, INK = '#241d38', FONT = '"Arial Black","Avenir Next Condensed",Impact,sans-serif';
@@ -101,7 +102,8 @@ export class Billboards {
       const o = new THREE.Group(), f = new THREE.Mesh(frame, mat), face = new THREE.Mesh(plane, this.skins[0]); f.frustumCulled = face.frustumCulled = false; o.add(f, face); scene.add(o); return { o, face, s: -1e9 };
     });
   }
-  update(dist, signs) {
+  update(dist, signs, bridge) {
+    const over = (s) => s > bridge.s + 20 && s < bridge.s + LEN + 20, left = (b) => { b.right = false; b.o.position.set(-42, 20.8, 0); b.o.rotation.y = 0.38; };
     this.T.value = (performance.now() - this.t0) / 1000 % 1000;
     for (const b of this.boards) {
       if (b.s < dist - 60) {
@@ -109,8 +111,9 @@ export class Billboards {
         while (signs.some((g) => Math.abs(this.next - g.s) < 38)) this.next += 20; // keep clear of bridges and road signs
         if (!this.bag.length) this.bag = this.skins.slice().sort(() => Math.random() - 0.5);
         b.s = this.next; b.face.material = this.bag.pop(); const right = this.side > 0; this.side *= -1; this.next += GAP * (0.85 + Math.random() * 0.3);
-        b.o.position.set(right ? WALL + 11 : -42, right ? 14.4 : 20.8, 0); b.o.rotation.y = right ? -0.3 : 0.38;
+        b.o.position.set(right ? WALL + 11 : -42, right ? 14.4 : 20.8, 0); b.o.rotation.y = right ? -0.3 : 0.38; b.right = right;
       }
+      if (b.right && over(b.s)) left(b); // the bridge needs the room
       b.o.position.z = dist - b.s; b.o.visible = b.s - dist < 800;
     }
   }

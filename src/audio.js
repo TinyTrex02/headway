@@ -43,6 +43,18 @@ export class Sound {
   tick(n) { this.#burst(0.05, 'bandpass', 2400, 900, 1.5); this.tone(n > 2 ? 1760 : 620 + n * 170, n > 2 ? 0.22 : 0.07, 0.17); }
   launch() { this.#burst(0.22, 'lowpass', 900, 60, 2.6); this.#burst(1.3, 'bandpass', 3200, 260, 2.4); }
   reload() { this.#burst(0.05, 'bandpass', 1500, 700, 1.1); setTimeout(() => this.#burst(0.08, 'bandpass', 700, 300, 1.5), 90); }
+  take(k) { ({ repair: [523, 659, 784], shield: [440, 660, 990], rocket: [330, 392, 587] })[k].forEach((f, i) => setTimeout(() => this.tone(f, 0.16, 0.15), i * 60)); }
+  shatter() { this.#burst(0.5, 'highpass', 6500, 2400, 1.1); [1900, 1430, 1100].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, 0.09), i * 45)); }
+  gun(pan) { this.#burst(0.07, 'bandpass', 1500, 260, 1.5, pan); }
+  crunch() { this.#burst(0.32, 'lowpass', 1300, 70, 2.8); this.#burst(0.16, 'bandpass', 2600, 700, 0.8); }
+  siren(on) {
+    if (!this.ctx) return; const A = this.ctx; if (!this.wail) { const o = A.createOscillator(), l = A.createOscillator(), d = A.createGain(), f = A.createBiquadFilter(), g = this.wail = A.createGain(); o.type = 'square'; o.frequency.value = 860; l.frequency.value = 1.6; d.gain.value = 270; f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.8; g.gain.value = 0; l.connect(d).connect(o.frequency); o.connect(f).connect(g).connect(this.out); o.start(); l.start(); }
+    this.wail.gain.setTargetAtTime(on && !this.muted ? 0.055 : 0, A.currentTime, 0.2);
+  }
+  rotor(k) {
+    if (!this.ctx) return; const A = this.ctx; if (!this.chop) { this.chop = this.#loop('lowpass', 260, 1.5); const l = A.createOscillator(), d = A.createGain(), v = A.createGain(); l.type = 'sawtooth'; l.frequency.value = 12.5; d.gain.value = 0.5; v.gain.value = 0.5; this.chop.g.disconnect(); this.chop.g.connect(v).connect(this.out); l.connect(d).connect(v.gain); l.start(); }
+    this.chop.g.gain.setTargetAtTime(this.muted ? 0 : k * 1.5, A.currentTime, 0.15);
+  }
   toss() { this.#burst(0.5, 'bandpass', 500, 1800, 0.7); }
   jet() { this.#burst(0.9, 'bandpass', 2600, 380, 2.2); }
   screech() { if (!this.ctx || this.muted) return; const A = this.ctx, t = A.currentTime, g = A.createGain(); g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.9); g.connect(this.out);

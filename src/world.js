@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { U, solid, roadMaterial, skyMaterial, bakeSky, WALL } from './shading.js';
 import { Builder } from './builder.js';
 import { Billboards } from './billboards.js';
+import { Bridge } from './bridge.js';
 
 const rnd = ((s) => () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9 | 0) >>> 0) / 4294967296)(77);
 const mod = (a, b) => ((a % b) + b) % b;
@@ -19,7 +20,7 @@ export class World {
 
     const g = new THREE.PlaneGeometry(170, 1100, 1, 220).rotateX(-Math.PI / 2).translate(-10, 0, -340);
     this.add(new THREE.Mesh(g, roadMaterial()));
-    this.#skyline(); this.#roadside(); this.#buildings(); this.#finish(); this.boards = new Billboards(renderer, this.scene, this.mat);
+    this.#skyline(); this.#roadside(); this.#buildings(); this.#finish(); this.bridge = new Bridge(this.scene, this.mat, (t, c) => this.#signMaterial(t, c)); this.boards = new Billboards(renderer, this.scene, this.mat);
   }
   add(m) { m.frustumCulled = false; this.scene.add(m); return m; }
 
@@ -28,7 +29,7 @@ export class World {
     const n = Math.floor((to - from) / period), m = new THREE.InstancedMesh(geo, this.mat, n), M = new THREE.Matrix4();
     for (let i = 0; i < n; i++) m.setMatrixAt(i, M.makeTranslation(0, 0, -(from + i * period)));
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
-    this.add(m); this.loops.push([m, period, phase]);
+    this.add(m); this.loops.push([m, period, phase]); return m;
   }
 
   #roadside() {
@@ -36,6 +37,7 @@ export class World {
     // right: tall teal noise barrier
     b.box(WALL + 0.35, 0.45, 0, 0.7, 0.9, 12.02, L).box(WALL + 0.5, 2.5, 0, 0.16, 3.3, 12.02, T).box(WALL + 0.5, 4.2, 0, 0.3, 0.16, 12.02, '#6db3a8');
     b.box(WALL + 0.42, 2.5, 6, 0.3, 3.5, 0.24, T2).box(WALL + 0.42, 2.5, 0, 0.24, 3.5, 0.14, T2);
+    this.right = this.#loop(b.build(), 12, -190, 830); b = new Builder();
     // left: low median, then the far wall of the oncoming side
     b.box(-WALL - 0.4, 0.4, 0, 0.7, 0.8, 12.02, L).box(-WALL - 0.4, 1.15, 0, 0.14, 0.7, 12.02, T2).box(-WALL - 0.4, 0.95, 6, 0.24, 1.2, 0.2, '#35666c');
     b.box(-30.8, 1.6, 0, 0.5, 3.2, 12.02, T2).box(-30.8, 3.3, 0, 0.7, 0.2, 12.02, '#6db3a8').box(-30.6, 1.6, 6, 0.5, 3.2, 0.3, '#35666c');
@@ -75,9 +77,14 @@ export class World {
     for (let r = 0; r < 3; r++) for (let c = 0; c < 15; c++) { const x = -7.2 + c * 0.96, z = r * 1.1; b.quad([x, 0.05, z], [x + 0.96, 0.05, z], [x + 0.96, 0.05, z - 1.1], [x, 0.05, z - 1.1], (r + c) % 2 ? '#fff4e6' : '#241d38', 4); }
     this.finish = this.add(new THREE.Mesh(b.build(), this.mat)); this.finish.visible = false;
   }
-  #signMaterial(text) {
+  // Open the right-hand barrier where the exit is.
+  #openWall(dist) {
+    const k = Math.floor(dist / 12), key = k + this.bridge.s; if (key === this.wallKey) return; this.wallKey = key; const M = new THREE.Matrix4();
+    for (let i = 0; i < this.right.count; i++) { const s = k * 12 - 190 + i * 12; this.bridge.gap(s) ? M.makeScale(0, 0, 0) : M.makeTranslation(0, 0, 190 - i * 12); this.right.setMatrixAt(i, M); } this.right.instanceMatrix.needsUpdate = true;
+  }
+  #signMaterial(text, bg = '#2f57a0') {
     const c = document.createElement('canvas'); c.width = 512; c.height = 276; const x = c.getContext('2d');
-    x.fillStyle = '#2f57a0'; x.fillRect(0, 0, 512, 276); x.strokeStyle = '#e9e4f2'; x.lineWidth = 8; x.strokeRect(12, 12, 488, 252);
+    x.fillStyle = bg; x.fillRect(0, 0, 512, 276); x.strokeStyle = '#e9e4f2'; x.lineWidth = 8; x.strokeRect(12, 12, 488, 252);
     x.fillStyle = '#f4effa'; x.textAlign = 'center'; x.font = '700 82px "DIN Condensed","Avenir Next Condensed",sans-serif';
     text.split('|').forEach((t, i) => x.fillText(t, 256, 118 + i * 100, 450));
     const t = new THREE.CanvasTexture(c); t.anisotropy = 8;
@@ -123,8 +130,8 @@ export class World {
     U.uHeading.value += 2 * k * ds; U.uHeading.value *= 1 - Math.min(0.5, Math.abs(ds) * 0.0004);
     this.far.rotation.y = U.uHeading.value;
     for (const [m, p, ph] of this.loops) m.position.z = mod(dist - ph, p);
-    for (const o of this.signs) { while (o.s < dist - 180) o.s += o.gap; o.o.position.z = dist - o.s; o.o.visible = o.s - dist < 800; }
-    this.boards.update(dist, this.signs);
+    for (const o of this.signs) { while (o.s < dist - 180) o.s += o.gap; o.o.position.z = dist - o.s; o.o.visible = o.s - dist < 800 && !this.bridge.covers(o.s); }
+    this.bridge.update(dist); this.#openWall(dist); this.boards.update(dist, this.signs, this.bridge);
     const M = new THREE.Matrix4();
     this.plots.forEach((p, i) => this.city.setMatrixAt(i, M.makeScale(p.w, p.h, p.d).setPosition(p.x, -1, -(mod(p.s - dist + 200, this.L) - 200))));
     this.city.instanceMatrix.needsUpdate = true;

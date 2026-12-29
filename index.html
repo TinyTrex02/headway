@@ -15,14 +15,17 @@
 <div id="hud">
   <div class="score"><b id="score">0</b><span id="dist">0.0 km</span></div>
   <div class="prog"><i id="prog"></i></div>
-  <div class="hits" id="hits" aria-label="Hits left"><i></i><i></i><i></i></div>
+  <div class="hp" id="hp" role="img" aria-label="Health"><s></s><i></i></div>
+  <div class="stars" id="stars" aria-hidden="true"><i>★</i><i>★</i><i>★</i></div>
+  <div class="boss" id="boss" aria-hidden="true"><span>POLICE HELICOPTER</span><div id="bossB"></div></div>
+  <div class="shield" id="shield"></div>
   <div class="combo" id="combo"></div>
   <div class="pop" id="pop"></div>
   <div class="speed"><em id="pedalUp">▲</em><em id="pedalDn">▼</em><b id="kmh">0</b><span>km/h</span><div class="setbar"><i id="set"></i></div></div>
   <div class="stage" id="stage"><b id="stageN"></b><span id="stageS"></span></div>
   <div id="aim" aria-hidden="true"><i></i></div>
-  <div id="lock" aria-hidden="true"><i></i><i></i><i></i><i></i><span id="lockD"></span><u></u><u></u><u></u></div>
-  <div id="ammo" aria-label="Rockets"><i><s></s></i><i><s></s></i></div>
+  <div id="lock" aria-hidden="true"><i></i><i></i><i></i><i></i><span id="lockD"></span></div>
+  <div id="ammo" aria-label="Rockets"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="shout"></div>
   <div id="adbox" aria-hidden="true"></div>
 </div>
@@ -41,11 +44,12 @@
     <li><b>Tilt or lean</b><span>steer left and right</span></li>
     <li class="free"><b>Nudge forward</b><span>speed up; it holds when you sit back</span></li>
     <li class="free"><b>Head back</b><span>slow down</span></li>
-    <li class="free"><b>Point at a car</b><span>hold it there to fire a rocket</span></li>
+    <li class="free"><b>Point at a car</b><span>fire a rocket</span></li>
     <li><b>Look around</b><span>check your mirrors</span></li>
     <li><b>Open your mouth</b><span>honk</span></li>
     <li><b>Shake your head</b><span>wipe the windscreen</span></li>
   </ul>
+  <label class="sw free"><input type="checkbox" class="copsT"><b>Police chase</b><span>Wreck too much and they send a helicopter.</span></label>
   <div class="row"><button id="play" class="go">Play with my head</button><button id="keys" class="alt">Use keyboard</button><button id="openSet" class="alt">Settings</button></div>
   <p id="msg" role="status">Your video stays on this computer.</p>
 </section>
@@ -76,6 +80,7 @@
   <label>Music <input id="music" type="range" min="0" max="1" step="0.05"><output id="musicO"></output></label>
   <label><input id="hold" type="checkbox"> Hold my speed when I sit back</label>
   <label><input id="guns" type="checkbox"> Rocket launcher in Free Play</label>
+  <label><input type="checkbox" class="copsT"> Police chase in Free Play</label>
   <label><input id="ads" type="checkbox"> Stupid pop-ups</label>
   <label><input id="mute" type="checkbox"> Mute everything</label>
   <label><input id="showCam" type="checkbox"> Show camera</label>
