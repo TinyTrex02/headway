@@ -2,11 +2,14 @@
 
 A highway driving game you play with your head. Your webcam tracks how you tilt, lean and look around, and the car follows. Other drivers are not happy about it.
 
-![First-person view from the driver's seat, with traffic ahead at sunset](docs/screenshot.jpg)
-
 **[Play it in your browser](https://tinytrex02.github.io/headway/)** (Chrome or Brave on a computer with a webcam)
 
-![A rocket hits a car ahead while the driver points through the windscreen](docs/rocket.jpg)
+![The driver points through the windscreen at a police helicopter while two police cars block the road](docs/screenshot.jpg)
+
+| | |
+|---|---|
+| ![Driving up a narrow side bridge above the highway](docs/bridge.jpg) **Side bridges**: a quieter road with better pickups | ![The car in the air above the highway after leaving the bridge](docs/jump.jpg) **Jumps**: the bridge is not finished |
+| ![A ramp truck ahead with rocket, repair and shield pickups beside it](docs/pickups.jpg) **Ramp trucks and pickups**: drive up one, or swerve for the other | |
 
 Contains swearing and crude humour.
 
@@ -32,7 +35,11 @@ The first launch needs an internet connection to download the face-tracking mode
 
 Cars block things thrown at you, so you can hide behind one.
 
-You wreck after three hits. In Free Play, one hard rear-end crash is enough.
+**Health:** a scrape costs 10%, a grenade or rocket 35%, and hitting the back of a car up to 60%. Repair kits give back 30% and show up more often when you need them. A shield absorbs one hit of any size.
+
+**Bridges:** follow the yellow arrows into the right lane and take the exit. The bridge ends in mid-air, so you jump back into traffic. Landing on a car flattens it. Ramp trucks give you a smaller jump.
+
+**Police (Free Play):** destroy three cars and the police come after you. Survive or destroy their cars and they send a helicopter. Stay out of the red lane, and hit it four times to bring it down. Each round is harder. Turn this on or off from the menu or in settings.
 
 ## Controls
 
@@ -46,7 +53,7 @@ You wreck after three hits. In Free Play, one hard rear-end crash is enough.
 | Open your mouth | Space | Honk |
 | Shake your head | X | Wipe the windscreen |
 
-**Rockets:** keep your finger on a car for three ticks and the rocket fires itself. The aiming circle shrinks as you go faster, you carry two rockets, and each takes about three seconds to reload.
+**Rockets:** point at a car for about a quarter of a second and the rocket fires itself. You start with three and can carry five. Pick up more on the road. The aiming circle shrinks as you go faster.
 
 Other keys: `Esc` pause and settings, `C` re-centre your head, `M` mute, `T` performance stats.
 
